@@ -335,11 +335,9 @@ fn limit_rings<'a>(ui: &mut Ui, r: Rect, all: &[Window], radius: f32, width: f32
             if span <= 0.008 && value > 0.0 {
                 // In "used" mode a tiny spend is too short for four separate arcs.
                 ui.p.arc(r.cx(), r.cy(), radius, width, offset, offset + span.max(0.003), rgb(0x4285f4));
-            } else {
-                for (j, color) in [0x4285f4, 0x34a853, 0xfbbc05, 0xea4335].into_iter().enumerate() {
-                    let start = offset + j as f32 * span / 4.0;
-                    ui.p.arc(r.cx(), r.cy(), radius, width, start, start + span / 4.0, rgb(color));
-                }
+            } else if span > 0.0 {
+                let side = radius * 2.0 + width + 2.0;
+                ui.out.google.push(super::ambilight::Ring { area: r.center(side, side), radius, width, offset, span, moving: ui.st.moves() && !ui.st.saving() });
             }
         } else {
             ui.p.ring(r.cx(), r.cy(), radius, width, value, limit_color(c, maker, v, quiet), load_track(c, v));
@@ -1951,6 +1949,10 @@ mod tests {
             let out = easel.draw(&st, ctx, (160.0, H), |ui| draw(ui, Island::Ai));
             assert_eq!(out.water.len(), 1);
             assert_eq!(out.water[0].1, 0.82);
+            assert_eq!(out.google.len(), 1);
+            let ring = out.google[0];
+            assert_eq!((ring.offset, ring.span), google_arc(0.96, ring.radius, ring.width));
+            let _light = ring.build(&easel.gfx, 1.25).unwrap();
         }
     }
 

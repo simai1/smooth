@@ -251,6 +251,7 @@ pub struct Out {
     pub wave: Option<(Rect, Color)>,
     pub sky: Option<(Rect, crate::views::sky::Scene)>,
     pub water: Vec<(Rect, f32, Color)>,
+    pub google: Vec<crate::views::ambilight::Ring>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Vec<(Rect, String, TextStyle)>,
@@ -274,6 +275,7 @@ impl Out {
         self.wave.iter_mut().for_each(|w| flip(&mut w.0));
         self.sky.iter_mut().for_each(|s| flip(&mut s.0));
         self.water.iter_mut().for_each(|w| flip(&mut w.0));
+        self.google.iter_mut().for_each(|ring| flip(&mut ring.area));
         self.marquee.iter_mut().chain(&mut self.verse).for_each(|t| flip(&mut t.0));
     }
 }

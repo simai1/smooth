@@ -472,6 +472,7 @@ pub struct Page {
     background: Option<ContainerVisual>,
     band: Option<(f32, f32, f32)>,
     water: Vec<(Rect, f32, Color, Layer)>,
+    google: Vec<views::ambilight::RingLight>,
     sky: Option<(Rect, views::sky::Scene, views::sky::Backdrop)>,
     marquee: Vec<(Rect, String, smooth_compose::painter::TextStyle, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
@@ -513,6 +514,7 @@ impl Page {
             background: None,
             band: None,
             water: vec![],
+            google: vec![],
             sky: None,
             marquee: vec![],
             verse: None,
@@ -739,6 +741,15 @@ impl Page {
                 self.background.as_ref().unwrap().Children()?.InsertAtBottom(&backdrop.visual)?;
                 self.sky = Some((r, scene, backdrop));
             }
+        }
+        let same = self.google.iter().zip(&self.out.google).take_while(|(a, b)| a.ring == **b && a.scale == k).count();
+        for old in self.google.drain(same..) {
+            kids.Remove(&old.visual)?;
+        }
+        for ring in &self.out.google[same..] {
+            let light = ring.build(cx.gfx, k)?;
+            kids.InsertAtTop(&light.visual)?;
+            self.google.push(light);
         }
         while self.water.len() > self.out.water.len() {
             if let Some((_, _, _, layer)) = self.water.pop() {

@@ -125,6 +125,72 @@ fn play(gfx: &Gfx, light: &Layer, frames: u32, rows: u32, sy: f32, seconds: f32)
 }
 
 #[derive(Clone, Copy, PartialEq)]
+pub struct Ring {
+    pub area: smooth_core::Rect,
+    pub radius: f32,
+    pub width: f32,
+    pub offset: f32,
+    pub span: f32,
+    pub moving: bool,
+}
+
+pub struct RingLight {
+    pub ring: Ring,
+    pub scale: f32,
+    pub visual: SpriteVisual,
+    _layers: [Layer; 2],
+}
+
+impl Ring {
+    pub fn build(self, gfx: &Rc<Gfx>, scale: f32) -> Result<RingLight> {
+        use std::f32::consts::TAU;
+        const SIDE: u32 = 24;
+        let c = &gfx.compositor;
+        let frames = if self.moving { 144 } else { 1 };
+        let height = (SIDE + 2) * frames;
+        let mut pixels = Vec::with_capacity((height * SIDE * 4) as usize);
+        let colors = [rgb(0x4285f4), rgb(0x34a853), rgb(0xfbbc05), rgb(0xea4335)];
+        // The colours flow through the arc. Its ends stay fixed at the session limit.
+        for frame in 0..frames {
+            let time = TAU * frame as f32 / frames as f32;
+            for y in 0..SIDE + 2 {
+                let v = y.clamp(1, SIDE) as f32 - 0.5 - SIDE as f32 / 2.0;
+                for x in 0..SIDE {
+                    let u = x as f32 + 0.5 - SIDE as f32 / 2.0;
+                    let a = u.atan2(-v);
+                    let ripple = (2.0 * a + time + 0.24 * u.hypot(v)).sin();
+                    let at = ((a - time + 0.25 * ripple) / TAU * 4.0 - 0.5).rem_euclid(4.0);
+                    let index = at as usize % 4;
+                    let f = at.fract();
+                    let col = colors[index].mix(colors[(index + 1) % 4], f * f * (3.0 - 2.0 * f)).mix(Color::WHITE, 0.12 * (1.0 + ripple));
+                    pixels.extend_from_slice(&[(col.b * 255.0) as u8, (col.g * 255.0) as u8, (col.r * 255.0) as u8, 255]);
+                }
+            }
+        }
+        let image = Bitmap::new(SIDE, height, pixels);
+        let light = gfx.layer()?;
+        light.paint(SIDE as f32, height as f32, 1.0, |p| p.image(&image, p.area(), 0.0, 1.0))?;
+        let size = self.area.w * scale;
+        let k = size / SIDE as f32;
+        light.brush().SetScale(Vector2 { X: k, Y: k })?;
+        play(gfx, &light, frames, SIDE, k, 9.0)?;
+        let mask = gfx.layer()?;
+        mask.paint(self.area.w, self.area.h, scale, |p| {
+            let mid = self.area.w / 2.0;
+            p.arc(mid, mid, self.radius, self.width, self.offset, self.offset + self.span, Color::WHITE);
+        })?;
+        let brush = c.CreateMaskBrush()?;
+        brush.SetSource(light.brush())?;
+        brush.SetMask(mask.brush())?;
+        let visual = c.CreateSpriteVisual()?;
+        visual.SetSize(Vector2 { X: size, Y: size })?;
+        visual.SetOffset(Vector3 { X: self.area.x * scale, Y: self.area.y * scale, Z: 0.0 })?;
+        visual.SetBrush(&brush)?;
+        Ok(RingLight { ring: self, scale, visual, _layers: [light, mask] })
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct Style {
     size: (f32, f32),
     dark: bool,
