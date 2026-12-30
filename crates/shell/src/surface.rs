@@ -659,18 +659,20 @@ impl Page {
                 if self.band.is_none() {
                     self.root.Children()?.Remove(bg)?;
                     glass.root.Children()?.InsertAtBottom(bg)?;
-                    let follow = bg.Compositor()?.CreateExpressionAnimationWithExpression(h!("page.Offset.X"))?;
-                    follow.SetReferenceParameter(h!("page"), &self.root)?;
-                    bg.StartAnimation(h!("Offset.X"), &follow)?;
                     let opacity = bg.Compositor()?.CreateExpressionAnimationWithExpression(h!("page.Opacity"))?;
                     opacity.SetReferenceParameter(h!("page"), &self.root)?;
                     bg.StartAnimation(h!("Opacity"), &opacity)?;
                 }
                 bg.SetScale(Vector3 { X: 1.0, Y: height / local, Z: 1.0 })?;
-                smooth_compose::glass::put(bg, h!("Offset.Y"), y)?;
+                // Cancel the host's hover lift on every frame, including spring overshoot.
+                let follow = bg.Compositor()?.CreateExpressionAnimationWithExpression(h!("Vector3(page.Offset.X, stripY - host.Offset.Y, 0)"))?;
+                follow.SetReferenceParameter(h!("page"), &self.root)?;
+                follow.SetReferenceParameter(h!("host"), &glass.root)?;
+                follow.SetScalarParameter(h!("stripY"), y)?;
+                bg.StartAnimation(h!("Offset"), &follow)?;
             } else {
                 glass.root.Children()?.Remove(bg)?;
-                bg.StopAnimation(h!("Offset.X"))?;
+                bg.StopAnimation(h!("Offset"))?;
                 bg.StopAnimation(h!("Opacity"))?;
                 bg.SetOpacity(1.0)?;
                 bg.SetOffset(Vector3::default())?;
@@ -1485,9 +1487,12 @@ mod tests {
             assert_eq!(bg.Parent()?, glass.root);
             assert_eq!(bg.Scale()?.Y * height, band.h);
             assert_eq!(page.root.Scale()?.Y, 1.0);
+            glass.lift((0.0, -4.0), None)?;
             page.set_banded(&glass, None, false)?;
             assert_eq!(bg.Parent()?, page.root);
+            assert_eq!(bg.Offset()?, Vector3::default());
             assert_eq!(bg.Scale()?.Y, 1.0);
+            glass.lift((0.0, 0.0), None)?;
         }
         Ok(())
     }
