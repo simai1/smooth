@@ -839,7 +839,7 @@ fn islands(l: &mut List) {
     }
     let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), 13.0, 600)).fold(0.0, f32::max);
     l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
-    if clock && cfg.status.date != DateShows::Off {
+    if clock && cfg.status.date != DateShows::Off && !(st.weather.is_some() && cfg.status.shows(Symbol::Weather)) {
         l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
     }
     if cfg.weather.town.is_some() {

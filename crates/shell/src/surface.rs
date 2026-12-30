@@ -469,6 +469,7 @@ pub struct Page {
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
     water: Vec<(Rect, f32, Color, Layer)>,
+    sky: Option<(Rect, views::sky::Scene, views::sky::Backdrop)>,
     marquee: Vec<(Rect, String, smooth_compose::painter::TextStyle, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     sprites: HashMap<String, Live>,
@@ -506,6 +507,7 @@ impl Page {
             caret: None,
             wave: None,
             water: vec![],
+            sky: None,
             marquee: vec![],
             verse: None,
             sprites: HashMap::new(),
@@ -646,6 +648,17 @@ impl Page {
                 if let Some(f) = self.ring.take() {
                     self.drop_part(&f.visual);
                 }
+            }
+        }
+        let sky = self.out.sky.map(|(r, scene)| (px(r, k), scene));
+        if self.sky.as_ref().map(|s| (s.0, s.1)) != sky {
+            if let Some((_, _, old)) = self.sky.take() {
+                self.drop_part(&old.visual);
+            }
+            if let Some((r, scene)) = sky {
+                let backdrop = scene.build(cx.gfx, r)?;
+                kids.InsertAtBottom(&backdrop.visual)?;
+                self.sky = Some((r, scene, backdrop));
             }
         }
         while self.water.len() > self.out.water.len() {

@@ -706,13 +706,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     s.tip = tip;
                 }
             };
-            if let Some(w) = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather)) {
-                chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
-                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.step(5.0);
-                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
-                });
-            }
             if let Some(l) = st.keyboard.layout() {
                 chunk(f, tr("Keyboard language"), l.name.clone(), Some(l.name.clone()), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| {
                     // As wide as the widest of them, so that the clock stays where it is.
@@ -767,11 +760,45 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     }
                 });
             }
+            let weather = st.weather.as_ref().filter(|_| st.cfg.status.shows(Symbol::Weather));
+            if let Some(w) = weather.filter(|_| f.down) {
+                chunk(f, tr("Weather"), degrees(st, w.temp), None, Act::Toggle(What::Weather), &mut |f| {
+                    f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
+                    f.step(5.0);
+                    f.text(&degrees(st, w.temp), 13.0, 600, c.text);
+                });
+            }
             // All of a date in numbers is too long for an upright bar.
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
-            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
-            if clock || !date.is_empty() {
+            let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && weather.is_none() && f.x == 6.0;
+            if let Some(w) = weather.filter(|_| !f.down) {
+                let degrees = degrees(st, w.temp);
+                let time = st.bar_clock(st.now);
+                let column = f.wide(&date, 11.0, 400).max(f.wide(&degrees, 12.0, 600)).ceil().max(31.0);
+                let digits = if clock { f.wide(&time, 16.0, 600).max(f.wide(&st.bar_clock(20 * 3600), 16.0, 600)).ceil() + 10.0 } else { 0.0 };
+                f.add(32.0 + column + digits, |ui, r| {
+                    ui.out.sky = Some((r, super::sky::Scene { sky: w.sky, day: w.day, dark: c.dark, animate: st.moves() && !st.saving() }));
+                    let x = r.x + 16.0;
+                    let home = |ui: &mut Ui, a| {
+                        let spot = ui.spot(a, tr("Home"), 9.0, Act::Toggle(What::Home));
+                        spot.tip = Some(smooth_core::i18n::capital(&st.long_date(day)));
+                        spot.alt = Act::Open(What::Menu(Menu::Bar));
+                    };
+                    let top = if date.is_empty() { 0.0 } else { r.h / 2.0 };
+                    if !date.is_empty() {
+                        ui.center(&date, rect(x, 3.0, column, 17.0), 11.0, 400, c.text);
+                        home(ui, rect(r.x + 4.0, 1.0, column + 16.0, top - 1.0));
+                    }
+                    ui.center(&degrees, rect(x, top, column, r.h - top - if top > 0.0 { 3.0 } else { 0.0 }), 12.0, 600, c.text);
+                    let a = rect(r.x + 4.0, top, column + 16.0, r.h - top - 1.0);
+                    ui.spot(a, tr("Weather"), 9.0, Act::Toggle(What::Weather)).detail = degrees;
+                    if clock {
+                        ui.center(&time, rect(x + column + 9.0, r.y, digits - 9.0, r.h), 16.0, 600, c.text);
+                        home(ui, rect(x + column + 4.0, 3.0, digits + 8.0, r.h - 6.0));
+                    }
+                });
+            } else if clock || !date.is_empty() {
                 let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
                 chunk(f, tr("Home"), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(What::Home), &mut |f| {
                     let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
@@ -1784,6 +1811,32 @@ mod tests {
     fn plain() -> smooth_platform::util::SystemLook {
         smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None }
     }
+    #[test]
+    fn weather_sits_between_quick_settings_and_home() {
+        use super::*;
+        use smooth_core::feeds::{Sky, Weather};
+        let mut st = State::new(Default::default(), plain());
+        st.weather = Some(Weather { at: (st.today(), 0), temp: 4.0, feels: 4.0, wind: 1.0, humidity: 1.0, sky: Sky::Rain, day: true, air: None, hours: vec![], days: vec![] });
+        let easel = crate::ui::tests::Easel::new();
+        let ctx = crate::ui::tests::screen(1080.0);
+        let status = size(&st, &easel.gfx.shared, ctx, Island::Status);
+        let out = easel.draw(&st, ctx, status, |ui| draw(ui, Island::Status));
+        let button = |what: What| out.spots.iter().find(|s| matches!(&s.act, Act::Toggle(w) if *w == what)).unwrap().r;
+        assert!(button(What::Quick(Quick::Main)).right() <= button(What::Weather).x);
+        let weather = button(What::Weather);
+        let home: Vec<_> = out.spots.iter().filter(|s| matches!(s.act, Act::Toggle(What::Home))).collect();
+        assert_eq!(home.len(), 2);
+        assert_eq!(home[0].r.bottom(), weather.y);
+        assert_eq!(home[0].r.x, weather.x);
+        assert!(weather.right() <= home[1].r.x);
+        let (r, scene) = out.sky.unwrap();
+        assert!(scene.day && scene.sky == Sky::Rain && r.contains(home[1].r.cx(), home[1].r.cy()));
+        st.cfg.status.show(Symbol::Weather, false);
+        let out = easel.draw(&st, ctx, status, |ui| draw(ui, Island::Status));
+        assert!(out.sky.is_none());
+        assert!(out.spots.iter().any(|s| matches!(s.act, Act::Toggle(What::Home))));
+    }
+
     #[test]
     fn show_desktop_is_the_last_status_button_even_without_the_clock() {
         use super::*;

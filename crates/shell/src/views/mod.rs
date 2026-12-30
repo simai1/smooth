@@ -7,6 +7,7 @@ pub mod menu;
 pub mod note;
 pub mod quick;
 pub mod settings;
+pub mod sky;
 pub mod start;
 pub mod switcher;
 pub mod update;
