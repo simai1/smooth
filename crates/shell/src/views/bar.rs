@@ -19,6 +19,7 @@ use smooth_platform::tray::Pace;
 
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
+const PILL_W: f32 = 182.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps, and the picture for it among the chosen ones.
 pub const START: &str = "start:";
@@ -1326,8 +1327,8 @@ const COVER: f32 = 48.0;
 /// Draws `text` in `r`, scrolling it as a marquee when it is too wide to fit.
 fn scrolling(ui: &mut Ui, st: &State, text: &str, r: Rect, size: f32, weight: u16, col: Color) {
     let style = Ui::style(size, weight, col, Align::Left);
-    if ui.out.marquee.is_none() && ui.p.measure(text, size, weight) > r.w && st.cfg.look.marquee && st.moves() && !st.saving() {
-        ui.out.marquee = Some((r, text.to_string(), style));
+    if ui.p.measure(text, size, weight) > r.w && st.cfg.look.marquee && st.moves() && !st.saving() {
+        ui.out.marquee.push((r, text.to_string(), style));
     } else {
         ui.p.text(text, r, style);
     }
@@ -1353,14 +1354,21 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
         Some(l) => (l, song.iter().filter(|s| !s.is_empty()).copied().collect::<Vec<_>>().join(" – ")),
         None => (song[0], song[1].to_string()),
     };
-    // A long line is written smaller before it is cut short.
-    let size = [13.5, 12.5, 11.5].into_iter().find(|s| ui.p.measure(line, *s, 600) <= r.w).unwrap_or(11.5);
     let high = if below.is_empty() { r.center(r.w, 22.0) } else { rect(r.x, 5.0, r.w, 20.0) };
-    ui.out.verse = Some((high, line.into(), Ui::style(size, 600, ui.c.text, Align::Center)));
-    ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
+    if ui.p.measure(line, 13.5, 600) > r.w {
+        scrolling(ui, st, line, high, 13.5, 600, ui.c.text);
+    } else {
+        ui.out.verse = Some((high, line.into(), Ui::style(13.5, 600, ui.c.text, Align::Center)));
+    }
+    let low = rect(r.x, 24.0, r.w, 15.0);
+    if ui.p.measure(&below, 11.0, 400) > r.w {
+        scrolling(ui, st, &below, low, 11.0, 400, ui.c.dim);
+    } else {
+        ui.center(&below, low, 11.0, 400, ui.c.dim);
+    }
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
-    says(f, st, ctx, st.pill(ctx.monitor), super::home::width(ctx));
+    says(f, st, ctx, st.pill(ctx.monitor), PILL_W);
 }
 /// Keeps the horizontal pill at a static width `wide`, scrolling long text as a marquee so neighbours never shift.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
@@ -2170,11 +2178,50 @@ mod tests {
         let long = "A very long message that definitely overflows the wider static pill field and should scroll as a marquee";
         st.cfg.pill.words = long.into();
         let long_w = size(&st, &gfx, ctx, Island::Pill).0;
-        let open = crate::views::home::size(&st, ctx).0;
-        assert_eq!((short_w, long_w), (open, open));
+        assert_eq!((short_w, long_w), (PILL_W, PILL_W));
         let out = easel.draw(&st, ctx, (long_w, PILL_H), |ui| draw(ui, Island::Pill));
-        assert_eq!(out.marquee.as_ref().map(|m| m.1.as_str()), Some(long));
+        assert_eq!(out.marquee.first().map(|m| m.1.as_str()), Some(long));
     }
+    #[test]
+    fn music_scrolls_only_the_lines_that_overflow() {
+        use super::*;
+        let easel = crate::ui::tests::Easel::new();
+        let ctx = crate::ui::tests::screen(1080.0);
+        let mut st = State::new(Default::default(), plain());
+        st.track = Some(smooth_platform::media::Track {
+            app: "player".into(),
+            title: "Short".into(),
+            artist: "Name".into(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 60.0,
+            at: std::time::Instant::now(),
+            can_next: true,
+            can_prev: true,
+            can_seek: true,
+            source: Some(0),
+            sources: 1,
+        });
+        let paint = |st: &State| {
+            let size = size(st, &easel.gfx.shared, ctx, Island::Pill);
+            assert_eq!(size, (182.0, PILL_H));
+            easel.draw(st, ctx, size, |ui| draw(ui, Island::Pill))
+        };
+        assert!(paint(&st).marquee.is_empty());
+        let track = st.track.as_mut().unwrap();
+        track.title = "An unusually long track title".into();
+        track.artist = "An unusually long artist name".into();
+        assert_eq!(paint(&st).marquee.len(), 2);
+        let line = "A line that does not fit";
+        st.lyrics = Some([smooth_core::lyrics::Line { at: 0.0, text: line.into() }].into());
+        let out = paint(&st);
+        assert_eq!(out.marquee[0].1, line);
+        assert_eq!(out.marquee.len(), 2);
+        st.cfg.look.marquee = false;
+        assert!(paint(&st).marquee.is_empty());
+    }
+
     #[test]
     fn multiple_windows_show_separate_marks_under_the_icon() {
         use super::*;

@@ -235,7 +235,7 @@ pub struct Marquee {
 }
 impl Marquee {
     /// `rtl`: the text is read from right to left, so it begins there and passes the other way.
-    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle, rtl: bool) -> Result<Marquee> {
+    pub fn new(gfx: &Rc<Gfx>, r: Rect, scale: f32, text: &str, style: TextStyle, rtl: bool, music: bool) -> Result<Marquee> {
         let c = &gfx.compositor;
         // The edge where it begins lies before the text, so its first letter is whole at rest.
         const SOFT: f32 = 8.0;
@@ -264,7 +264,7 @@ impl Marquee {
         // Rest, pass by, rest again.
         let a = c.CreateScalarKeyFrameAnimation()?;
         let linear = c.CreateLinearEasingFunction()?;
-        let (rest, go) = (3.0, one / 32.0);
+        let (rest, go) = if music { (0.75, one / 18.0) } else { (3.0, one / 32.0) };
         let away = -(one * scale).round();
         let (from, to) = if rtl { (away, 0.0) } else { (0.0, away) };
         a.InsertKeyFrame(0.0, from)?;

@@ -563,9 +563,7 @@ mod tests {
             // Just too narrow for the button at rest, even with the compact pill.
             let row = islands(&st, &sh, &mut ctx, None);
             let margin = st.cfg.bar.distance;
-            let wide = crate::views::home::width(ctx);
             ctx.w = row.last().unwrap().1.right() - row[0].1.x + 2.0 * margin - 1.0;
-            ctx.w -= wide - crate::views::home::width(ctx);
             assert!(no_room(&st, &sh, ctx).contains(&i));
             let size = crate::views::widgets::size(&st, ctx, &What::Widget(i));
             let open = islands(&st, &sh, &mut ctx, Some((i, size)));

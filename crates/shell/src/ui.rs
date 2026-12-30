@@ -246,7 +246,7 @@ pub struct Out {
     pub water: Vec<(Rect, f32, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
-    pub marquee: Option<(Rect, String, TextStyle)>,
+    pub marquee: Vec<(Rect, String, TextStyle)>,
     /// A line that changes now and then, as the words of a song do: each gives way to the next.
     pub verse: Option<(Rect, String, TextStyle)>,
     /// What belongs in the middle of the scrolled part.
