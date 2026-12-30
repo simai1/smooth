@@ -468,6 +468,8 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    background: Option<ContainerVisual>,
+    band: Option<(f32, f32, f32)>,
     water: Vec<(Rect, f32, Color, Layer)>,
     sky: Option<(Rect, views::sky::Scene, views::sky::Backdrop)>,
     marquee: Vec<(Rect, String, smooth_compose::painter::TextStyle, Marquee)>,
@@ -506,6 +508,8 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            background: None,
+            band: None,
             water: vec![],
             sky: None,
             marquee: vec![],
@@ -606,6 +610,11 @@ impl Page {
             out = ui.done();
         })?;
         self.out = out;
+        if self.background.is_none() && self.out.sky.is_some() {
+            let background = cx.gfx.compositor.CreateContainerVisual()?;
+            self.root.Children()?.InsertAtBottom(&background)?;
+            self.background = Some(background);
+        }
         self.parts(cx, soft)?;
         self.sprites(cx)?;
         let (body, day) = (self.body.take(), self.day.take());
@@ -631,6 +640,42 @@ impl Page {
         Ok(())
     }
 
+    // Only the light leaves the island clip. Follow its horizontal motion, but
+    // use the actual reserved strip in device pixels for the vertical extent.
+    pub fn set_banded(&mut self, glass: &Glass, band: Option<Rect>, banded: bool) -> Result<()> {
+        let Some(bg) = &self.background else { return Ok(()) };
+        let bounds = band.map(|r| (r.y, r.h, self.size.h));
+        if self.band != bounds {
+            if let Some((y, height, local)) = bounds {
+                if self.band.is_none() {
+                    self.root.Children()?.Remove(bg)?;
+                    glass.root.Children()?.InsertAtBottom(bg)?;
+                    let follow = bg.Compositor()?.CreateExpressionAnimationWithExpression(h!("page.Offset.X"))?;
+                    follow.SetReferenceParameter(h!("page"), &self.root)?;
+                    bg.StartAnimation(h!("Offset.X"), &follow)?;
+                    let opacity = bg.Compositor()?.CreateExpressionAnimationWithExpression(h!("page.Opacity"))?;
+                    opacity.SetReferenceParameter(h!("page"), &self.root)?;
+                    bg.StartAnimation(h!("Opacity"), &opacity)?;
+                }
+                bg.SetScale(Vector3 { X: 1.0, Y: height / local, Z: 1.0 })?;
+                smooth_compose::glass::put(bg, h!("Offset.Y"), y)?;
+            } else {
+                glass.root.Children()?.Remove(bg)?;
+                bg.StopAnimation(h!("Offset.X"))?;
+                bg.StopAnimation(h!("Opacity"))?;
+                bg.SetOpacity(1.0)?;
+                bg.SetOffset(Vector3::default())?;
+                bg.SetScale(Vector3 { X: 1.0, Y: 1.0, Z: 1.0 })?;
+                self.root.Children()?.InsertAtBottom(bg)?;
+            }
+            self.band = bounds;
+        }
+        if let Some((r, _, sky)) = &mut self.sky {
+            sky.set_banded(*r, banded)?;
+        }
+        Ok(())
+    }
+
     fn parts(&mut self, cx: &Cx, soft: bool) -> Result<()> {
         let (k, pal, kids) = (cx.scale, &cx.st.pal, self.root.Children()?);
         let area = (self.size.w, self.size.h);
@@ -653,11 +698,11 @@ impl Page {
         let sky = self.out.sky.map(|(r, scene)| (px(r, k), scene));
         if self.sky.as_ref().map(|s| (s.0, s.1)) != sky {
             if let Some((_, _, old)) = self.sky.take() {
-                self.drop_part(&old.visual);
+                self.background.as_ref().unwrap().Children()?.Remove(&old.visual)?;
             }
             if let Some((r, scene)) = sky {
                 let backdrop = scene.build(cx.gfx, r)?;
-                kids.InsertAtBottom(&backdrop.visual)?;
+                self.background.as_ref().unwrap().Children()?.InsertAtBottom(&backdrop.visual)?;
                 self.sky = Some((r, scene, backdrop));
             }
         }
@@ -1187,6 +1232,9 @@ impl Page {
         fade(&self.above, None, 0.0, time, Duration::ZERO)
     }
     fn remove(&self, glass: &Glass) {
+        if let Some(bg) = self.background.as_ref().filter(|_| self.band.is_some()) {
+            let _ = glass.root.Children().and_then(|c| c.Remove(bg));
+        }
         let _ = glass.content.Children().and_then(|c| c.Remove(&self.root));
         let _ = glass.above.Children().and_then(|c| c.Remove(&self.above));
     }
@@ -1356,6 +1404,31 @@ fn hover_neighbors(a: Rect, r: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_backgrounds_follow_the_height_of_the_band() -> Result<()> {
+        let easel = crate::ui::tests::Easel::new();
+        let st = crate::ui::tests::state();
+        let lens = Lens::new(&easel.gfx)?;
+        let cx = Cx { gfx: &easel.gfx, st: &st, motion: Motion::default(), ctx: crate::ui::tests::screen(1080.0), scale: 1.25, lens: &lens };
+        let glass = Glass::new(cx.gfx, (1920.0, 1080.0))?;
+        let mut page = Page::new(&cx, &glass)?;
+        let bg = cx.gfx.compositor.CreateContainerVisual()?;
+        page.root.Children()?.InsertAtBottom(&bg)?;
+        page.background = Some(bg.clone());
+        for height in [50.0, 58.0] {
+            page.size = rect(0.0, 0.0, 228.0, height);
+            let band = rect(0.0, 1007.0, 1920.0, 73.0);
+            page.set_banded(&glass, Some(band), true)?;
+            assert_eq!(bg.Parent()?, glass.root);
+            assert_eq!(bg.Scale()?.Y * height, band.h);
+            assert_eq!(page.root.Scale()?.Y, 1.0);
+            page.set_banded(&glass, None, false)?;
+            assert_eq!(bg.Parent()?, page.root);
+            assert_eq!(bg.Scale()?.Y, 1.0);
+        }
+        Ok(())
+    }
+
     #[test]
     fn tray_hover_slides_in_both_directions_at_110_dpi() {
         let [a, b, c] = [5.0, 37.0, 69.0].map(|x| px(rect(x, 0.0, 32.0, 32.0), 110.0 / 96.0));

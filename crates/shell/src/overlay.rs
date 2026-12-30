@@ -536,9 +536,11 @@ impl Overlay {
         }
         // Islands that are leaving stay as they are.
         if self.side != Side::Gone {
-            for (i, s) in &self.bar {
+            let band = (whole && !self.edge.upright()).then(|| self.band_place(st, 0.0));
+            for (i, s) in &mut self.bar {
                 // A panel, a message that reaches out of the strip and what hangs on the pointer have glass of their own.
                 let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
+                s.page.set_banded(&s.glass, band.filter(|_| flat), whole && flat)?;
                 s.glass.bare(whole && flat, time)?;
             }
         }

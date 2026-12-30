@@ -16,6 +16,21 @@ use smooth_core::{rect, Rect};
 use smooth_platform::stats::{Disk, Gpu};
 use smooth_platform::tray::Pace;
 
+// Colour reaches both edges of the strip, with a slight roll-off at the rim.
+pub(super) fn band_mask(w: u32, h: u32) -> std::rc::Rc<smooth_compose::Bitmap> {
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    let side = (h as f32 * 0.5).min(w as f32 * 0.4);
+    for y in 0..h {
+        let t = (y.min(h - 1 - y) as f32 / (h as f32 * 0.10)).min(1.0);
+        let fade = 0.8 + 0.2 * t * t * (3.0 - 2.0 * t);
+        for x in 0..w {
+            let across = ((x.min(w - 1 - x) as f32 + 0.5) / side).min(1.0);
+            pixels.extend_from_slice(&[(255.0 * across * fade).round() as u8; 4]);
+        }
+    }
+    smooth_compose::Bitmap::new(w, h, pixels)
+}
+
 pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 const PILL_W: f32 = 182.0;

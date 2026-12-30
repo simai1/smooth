@@ -1,4 +1,5 @@
 //! The weather behind the clock. Paint seamless strips once and let Windows move them.
+use super::bar::band_mask;
 use smooth_compose::{glass::span, Gfx, Layer, Painter};
 use smooth_core::color::{rgb, Color};
 use smooth_core::feeds::Sky;
@@ -19,7 +20,34 @@ pub struct Scene {
 
 pub struct Backdrop {
     pub visual: ContainerVisual,
+    mask: Layer,
+    banded: bool,
     _layers: Vec<Layer>,
+}
+
+fn paint_mask(mask: &Layer, r: Rect, banded: bool) -> Result<()> {
+    let k = r.h / 40.0;
+    let w = r.w / k;
+    if !banded {
+        return mask.paint(w, 40.0, k, |p| {
+            let white = Color::WHITE;
+            let edge = (20.0 / w).min(0.4);
+            p.fill_gradient(p.area(), 0.0, &[(0.0, white.alpha(0.0)), (edge, white), (1.0 - edge, white), (1.0, white.alpha(0.0))], true);
+        });
+    }
+    let image = band_mask(r.w as u32, r.h as u32);
+    mask.paint(r.w, r.h, 1.0, |p| p.image(&image, p.area(), 0.0, 1.0))
+}
+
+impl Backdrop {
+    pub fn set_banded(&mut self, r: Rect, banded: bool) -> Result<()> {
+        if self.banded != banded {
+            paint_mask(&self.mask, r, banded)?;
+            self.visual.SetScale(Vector3 { X: if banded { 1.2 } else { 1.0 }, Y: 1.0, Z: 1.0 })?;
+            self.banded = banded;
+        }
+        Ok(())
+    }
 }
 
 impl Scene {
@@ -139,16 +167,13 @@ impl Scene {
         let c = &gfx.compositor;
         let visual = c.CreateContainerVisual()?;
         visual.SetOffset(Vector3 { X: r.x, Y: r.y, Z: 0.0 })?;
+        visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: 0.0, Z: 0.0 })?;
         let size = Vector2 { X: r.w, Y: r.h };
         visual.SetSize(size)?;
         let k = r.h / 40.0;
         let w = r.w / k;
         let mask = gfx.layer()?;
-        mask.paint(w, 40.0, k, |p| {
-            let white = Color::WHITE;
-            let edge = (20.0 / w).min(0.4);
-            p.fill_gradient(p.area(), 0.0, &[(0.0, white.alpha(0.0)), (edge, white), (1.0 - edge, white), (1.0, white.alpha(0.0))], true);
-        })?;
+        paint_mask(&mask, r, false)?;
         let mut layers = vec![];
         let wet = matches!(self.sky, Sky::Rain | Sky::Storm | Sky::Snow);
         for i in 0..if wet { 3 } else { 2 } {
@@ -177,8 +202,7 @@ impl Scene {
             }
             layers.push(layer);
         }
-        layers.push(mask);
-        Ok(Backdrop { visual, _layers: layers })
+        Ok(Backdrop { visual, mask, banded: false, _layers: layers })
     }
 }
 
@@ -186,12 +210,28 @@ impl Scene {
 mod tests {
     use super::*;
     #[test]
+    fn band_softens_both_edges_without_dimming_the_middle() {
+        let mask = band_mask(164, 50);
+        let alpha = |y: usize| mask.bgra[(y * 164 + 82) * 4 + 3];
+        assert_eq!((alpha(0), alpha(25), alpha(49)), (204, 255, 204));
+        for y in 0..5 {
+            assert!(alpha(y) < alpha(y + 1));
+            assert_eq!(alpha(y), alpha(49 - y));
+        }
+    }
+
+    #[test]
     fn weather_backdrops_cover_day_and_night() {
         let easel = crate::ui::tests::Easel::new();
         for sky in [Sky::Clear, Sky::Partly, Sky::Cloudy, Sky::Fog, Sky::Rain, Sky::Snow, Sky::Storm] {
             for day in [true, false] {
                 let scene = Scene { sky, day, dark: true, animate: true };
-                let _bg = scene.build(&easel.gfx, rect(0.0, 0.0, 164.0, 50.0)).unwrap();
+                let r = rect(0.0, 0.0, 164.0, 50.0);
+                let mut bg = scene.build(&easel.gfx, r).unwrap();
+                bg.set_banded(r, true).unwrap();
+                assert_eq!(bg.visual.Scale().unwrap().X, 1.2);
+                bg.set_banded(r, false).unwrap();
+                assert_eq!(bg.visual.Scale().unwrap().X, 1.0);
                 let _still = Scene { dark: false, animate: false, ..scene }.build(&easel.gfx, rect(0.0, 0.0, 126.0, 40.0)).unwrap();
             }
         }
