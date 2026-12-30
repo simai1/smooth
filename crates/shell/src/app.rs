@@ -124,6 +124,7 @@ pub enum Tick {
     Weather,
     Calendars,
     Github,
+    Quattro,
     Limits,
     Agents,
     /// Has somebody else changed the settings file?
@@ -603,7 +604,7 @@ impl App {
         a.wallpaper();
         a.power();
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Limits, Tick::Agents, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Github, Tick::Quattro, Tick::Limits, Tick::Agents, Tick::Look] {
             a.at(t, now);
         }
         a.look_at_keyboard();
@@ -1101,6 +1102,13 @@ impl App {
                     jobs::calendars(&self.link, urls);
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
+            }
+            Tick::Quattro => {
+                let open = self.panel() == Some(&What::Widget(Island::Quattro));
+                if open || self.st.cfg.bar.zone(Island::Quattro).is_some() {
+                    crate::quattro::request(&self.link, &mut self.st.quattro, crate::quattro::Command::Read);
+                }
+                self.after(Tick::Quattro, if open { 1000 } else { 10000 });
             }
             Tick::Github => {
                 if !self.st.cfg.feeds.github.is_empty() {
@@ -1902,6 +1910,19 @@ impl App {
             Msg::Events(_, v) => {
                 st.events = v;
                 self.dirty |= topic::AGENDA;
+            }
+            Msg::Quattro(data) => {
+                let q = &mut st.quattro;
+                q.busy = false;
+                if std::mem::take(&mut q.changing) {
+                    self.dirty |= topic::QUATTRO;
+                }
+                if q.update(data, Instant::now()) {
+                    self.dirty |= topic::QUATTRO;
+                }
+                if let Some(cmd) = q.pending.take() {
+                    crate::quattro::request(&self.link, q, cmd);
+                }
             }
             Msg::Github(_, v) => {
                 if st.github != v {
@@ -2867,6 +2888,11 @@ impl App {
             What::Weather => self.st.forecast = 0,
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
+            What::Widget(Island::Quattro) => {
+                self.st.quattro.page = 0;
+                crate::quattro::request(&self.link, &mut self.st.quattro, crate::quattro::Command::Favorites);
+                self.later(Tick::Quattro, 1000);
+            }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;
                 self.screen_time();

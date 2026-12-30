@@ -44,6 +44,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Disk => (330.0, PAD * 2.0 + 34.0 + st.stats.disks.len().max(1) as f32 * 72.0 + 40.0),
             Island::Ai => (404.0, (PAD * 2.0 + 34.0 + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max)),
             Island::Github => (400.0, 260.0),
+            Island::Quattro => (324.0, 412.0),
             Island::ScreenTime => (350.0, PAD * 2.0 + 40.0 + 60.0 + 118.0 + 8.0 + 6.0 * 38.0),
             Island::Wallpaper => (440.0, 460.0f32.min(max)),
             Island::Tray => super::quick::tray_size(st, ctx),
@@ -160,6 +161,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Github => github(ui, a),
+        Island::Quattro => quattro(ui, a),
         Island::ScreenTime => screen(ui, a),
         Island::Wallpaper => {
             title(ui, &mut a, tr("Wallpaper"), "");
@@ -175,6 +177,188 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         _ => {}
     }
+}
+
+fn quattro_logo(ui: &Ui, r: Rect) {
+    if let Some(icon) = ui.st.app_icon(crate::quattro::EXE) {
+        ui.p.image_fit(&icon, r, 1.0);
+    } else {
+        ui.p.icon(g::VPN, r, 19.0, ui.c.text);
+    }
+}
+
+fn location(name: &str) -> (&str, &str, &str) {
+    let plain = name.trim_start_matches(|c: char| !c.is_alphanumeric());
+    let (country, protocol) = plain.split_once(" | ").unwrap_or((plain, ""));
+    let code = match country.split([' ', ',']).next().unwrap_or("") {
+        "Германия" => "DE",
+        "Латвия" => "LV",
+        "Нидерланды" => "NL",
+        "Финляндия" => "FI",
+        "Швеция" => "SE",
+        "Франция" => "FR",
+        "Польша" => "PL",
+        "Эстония" => "EE",
+        "Литва" => "LT",
+        "США" => "US",
+        "Великобритания" => "GB",
+        "Австрия" => "AT",
+        "Турция" => "TR",
+        "Швейцария" => "CH",
+        "Италия" => "IT",
+        "Чехия" => "CZ",
+        "Испания" => "ES",
+        "Россия" => "RU",
+        "Казахстан" => "KZ",
+        "Япония" => "JP",
+        _ => "VPN",
+    };
+    (if country.contains("LTE") { "LTE" } else { code }, country, protocol)
+}
+
+fn flag(ui: &Ui, r: Rect, code: &str) {
+    use smooth_core::color::rgb;
+    let colors = match code {
+        "LV" => [0x9e263e, 0xffffff, 0x9e263e],
+        "DE" => [0x16161b, 0xd62d39, 0xffce46],
+        "NL" => [0xce3346, 0xffffff, 0x3052a5],
+        "EE" => [0x3989cf, 0x16161b, 0xffffff],
+        "LT" => [0xf9c936, 0x168365, 0xc53345],
+        "RU" => [0xffffff, 0x2652a1, 0xda3442],
+        "FI" | "SE" => {
+            let (bg, line) = if code == "FI" { (0xffffff, 0x21509c) } else { (0x1571ae, 0xffcf39) };
+            ui.p.fill(r, 3.0, rgb(bg));
+            ui.p.fill(rect(r.x + 8.0, r.y, 4.0, r.h), 0.0, rgb(line));
+            ui.p.fill(rect(r.x, r.cy() - 2.0, r.w, 4.0), 0.0, rgb(line));
+            return;
+        }
+        _ => {
+            ui.plate(r, 5.0, ui.c.text.alpha(0.08));
+            ui.center(code, r, 10.0, 600, ui.c.text);
+            return;
+        }
+    };
+    ui.p.fill(r, 3.0, rgb(colors[0]));
+    let stripe = if code == "LV" { 4.0 } else { r.h / 3.0 };
+    ui.p.fill(rect(r.x, r.cy() - stripe / 2.0, r.w, stripe), 0.0, rgb(colors[1]));
+    if colors[0] != colors[2] {
+        ui.p.fill(rect(r.x, r.bottom() - stripe, r.w, stripe), 0.0, rgb(colors[2]));
+    }
+}
+
+pub fn quattro_icon(ui: &mut Ui, mut r: Rect) {
+    let q = &ui.st.quattro.data;
+    let on = q.connected == Some(true);
+    let code = if on { location(&q.current).0 } else { "VPN" };
+    let icon = if ui.st.cfg.bar.edge.upright() { r.cut_top(24.0) } else { r.cut_left(23.0) };
+    quattro_logo(ui, icon.center(21.0, 21.0));
+    ui.p.circle(icon.cx() + 7.0, icon.cy() + 7.0, 4.2, smooth_core::color::Color::BLACK);
+    ui.p.circle(icon.cx() + 7.0, icon.cy() + 7.0, 3.0, if on { ui.c.good } else { ui.c.dim });
+    ui.center(code, r, 11.0, 600, ui.c.text);
+}
+
+fn quattro(ui: &mut Ui, mut a: Rect) {
+    use crate::quattro::{Command, EXE};
+    let (q, c) = (&ui.st.quattro, ui.c);
+    let d = &q.data;
+    let on = d.connected == Some(true);
+    let mint = if on && c.dark {
+        smooth_core::color::rgb(0x69e4b7)
+    } else if on {
+        c.good
+    } else {
+        c.dim
+    };
+    let open = || Act::Url(EXE.into());
+    let mut head = a.cut_top(28.0);
+    quattro_logo(ui, head.cut_left(28.0).center(25.0, 25.0));
+    head.cut_left(8.0);
+    ui.text("Quattro VPN", head, 15.0, 600, c.text);
+    ui.icon_button(head.cut_right(28.0), g::CLOSE, tr("Close"), Act::Close);
+    a.cut_top(10.0);
+    let card = a.cut_top(86.0);
+    ui.plate(card, 16.0, mint.alpha(0.10));
+    let mut content = card.inset(14.0, 10.0);
+    let power = content.cut_right(48.0).center(46.0, 46.0);
+    let status = if q.changing {
+        "Переключение…"
+    } else {
+        d.error.unwrap_or(match d.connected {
+            Some(true) => "Подключено",
+            Some(false) => "Отключено",
+            None => "Нет связи с клиентом",
+        })
+    };
+    let mut top = content.cut_top(18.0);
+    ui.p.circle(top.x + 4.0, top.cy(), 3.4, mint);
+    top.cut_left(13.0);
+    ui.text(status, top, 11.5, 500, mint);
+    let (_, name, proto) = location(&d.current);
+    ui.text(if name.is_empty() { "Quattro VPN" } else { name }, content.cut_top(27.0), 16.0, 600, c.text);
+    let elapsed = d.elapsed.filter(|_| on).map(|s| format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)).unwrap_or_else(|| proto.to_owned());
+    ui.text(&elapsed, content, 12.0, 400, c.dim);
+    ui.p.circle(power.cx(), power.cy(), 23.0, mint);
+    ui.p.icon(if d.connected.is_some() { g::POWER } else { g::LINK }, power, 21.0, if c.dark { smooth_core::color::Color::BLACK } else { smooth_core::color::Color::WHITE });
+    ui.spot(
+        power,
+        if on {
+            "Отключить VPN"
+        } else if d.connected.is_some() {
+            "Подключить VPN"
+        } else {
+            "Открыть Quattro"
+        },
+        23.0,
+        if d.connected.is_some() { Act::Quattro(Command::Power(!on)) } else { open() },
+    );
+    let mut servers: Vec<_> = d.servers.iter().collect();
+    if q.sort {
+        servers.sort_by_key(|s| s.ping.unwrap_or(u32::MAX));
+    }
+    let pages = servers.len().div_ceil(4).max(1);
+    let page = q.page.min(pages - 1);
+    let mut nav = a.cut_top(40.0);
+    ui.text(&format!("Избранное  ·  {}", servers.len()), nav, 13.0, 600, c.text);
+    if pages > 1 {
+        ui.icon_button(nav.cut_right(28.0).center(28.0, 28.0), g::RIGHT, "Дальше", Act::Quattro(Command::Page((page + 1) % pages)));
+        ui.right(&format!("{} / {}", page + 1, pages), nav.cut_right(36.0), 11.5, 400, c.dim);
+        ui.icon_button(nav.cut_right(28.0).center(28.0, 28.0), g::LEFT, "Назад", Act::Quattro(Command::Page((page + pages - 1) % pages)));
+    }
+    let mut rows = a.cut_top(176.0);
+    if servers.is_empty() {
+        ui.center("Откройте «Избранное» в Quattro", rows.cut_top(70.0), 13.0, 400, c.dim);
+        ui.button(rows.cut_top(34.0), Some(g::REFRESH), "Обновить", Kind::Normal, Act::Quattro(Command::Favorites));
+    }
+    for server in servers.iter().skip(4 * page).take(4) {
+        let row = rows.cut_top(44.0);
+        let selected = server.name == d.current;
+        if selected {
+            ui.plate(row, 12.0, mint.alpha(0.12));
+        }
+        let mut r = row.inset(8.0, 3.0);
+        let (cc, name, proto) = location(&server.name);
+        flag(ui, r.cut_left(32.0).center(28.0, 20.0), cc);
+        r.cut_left(8.0);
+        let tick = r.cut_right(19.0);
+        if selected {
+            ui.p.icon(g::CHECK, tick, 13.0, mint);
+        }
+        if let Some(ms) = server.ping {
+            ui.right(&format!("{ms} мс"), r.cut_right(53.0), 11.5, 400, if ms < 80 { c.good } else { c.warn });
+        }
+        r.cut_right(4.0);
+        if !proto.is_empty() {
+            ui.text(name, r.cut_top(21.0), 13.0, 600, c.text);
+            ui.text(proto, r, 11.0, 400, c.dim);
+        } else {
+            ui.text(name, r, 13.0, 500, c.text);
+        }
+        ui.spot(row, &server.name, 12.0, Act::Quattro(Command::Select(server.name.clone()))).tip = Some(server.name.clone());
+    }
+    a.cut_top(6.0);
+    let right = a.cut_right(104.0);
+    ui.button(a, None, if q.sort { "По задержке" } else { "Порядок Quattro" }, Kind::Normal, Act::Quattro(Command::Sort));
+    ui.button(right.inset(3.0, 0.0), Some(g::LINK), "Quattro", Kind::Normal, open());
 }
 
 /// The apps there was no room for on the bar.
@@ -793,6 +977,28 @@ mod tests {
     use crate::ui::tests::Easel;
     use smooth_core::config::Showing;
     use smooth_core::feeds::{Day, Sky, Weather};
+
+    #[test]
+    fn quattro_actions() {
+        use crate::quattro::{Command, Server};
+        let easel = Easel::new();
+        let mut st = example();
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let view = What::Widget(Island::Quattro);
+        let render = |st: &State| easel.draw(st, ctx, size(st, ctx, &view), |ui| draw(ui, &view)).spots;
+        st.quattro.data.connected = Some(true);
+        st.quattro.data.servers = (1..=5).map(|i| Server { name: i.to_string(), ping: Some(50 - i) }).collect();
+        let first = render(&st);
+        assert!(first.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(false)))));
+        assert!(first.iter().any(|s| matches!(s.act, Act::Quattro(Command::Page(1)))));
+        assert_eq!(first.iter().filter(|s| matches!(s.act, Act::Quattro(Command::Select(_)))).count(), 4);
+        st.quattro.data.connected = Some(false);
+        st.quattro.page = 1;
+        st.quattro.sort = true;
+        let last = render(&st);
+        assert!(last.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(true)))));
+        assert!(last.iter().any(|s| matches!(&s.act, Act::Quattro(Command::Select(name)) if name == "1")));
+    }
 
     #[test]
     fn antigravity_cards_are_independent_of_the_bar_and_codex() {

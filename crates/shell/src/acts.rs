@@ -107,6 +107,10 @@ impl App {
         }
         let done = chosen && brings_nothing(&a);
         match a {
+            Act::Quattro(cmd) => {
+                crate::quattro::request(&self.link, &mut self.st.quattro, cmd);
+                self.dirty |= topic::QUATTRO;
+            }
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 let mut point = (at.x, at.y);

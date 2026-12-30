@@ -248,6 +248,7 @@ fn whole(i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Github => w("GitHub"),
+        Island::Quattro => Some(("Quattro VPN".into(), Act::Toggle(What::Widget(i)))),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::Status | Island::Apps | Island::Tray | Island::ShowDesktop | Island::Desktops => None,
@@ -997,6 +998,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.x += edge;
                 return;
             }
+        }
+        Island::Quattro => {
+            f.add(if f.down { 42.0 } else { 48.0 }, |ui, r| super::widgets::quattro_icon(ui, r));
         }
         // The week is a line below the number.
         Island::Github if f.down => {
