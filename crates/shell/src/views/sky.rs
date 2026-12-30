@@ -58,7 +58,7 @@ impl Scene {
             (Partly, true) => (0x326b9e, 0x876f64),
             (Clear | Partly, false) => (0x141d45, 0x414781),
             (Cloudy, _) => (0x384867, 0x60748b),
-            (Fog, _) => (0x465059, 0x768688),
+            (Fog, _) => (0x354752, 0x687f85),
             (Rain, _) => (0x1e354c, 0x356780),
             (Snow, _) => (0x46587a, 0x7695ac),
             (Storm, _) => (0x312c52, 0x625281),
@@ -85,10 +85,11 @@ impl Scene {
                 p.circle(x + 2.0, y - 1.4, 3.9, tint(top).alpha(1.0));
             }
         }
-        if self.sky == Storm {
-            let x = a.w - 19.0;
-            let bolt = vec![(x, 0.0), (x - 5.0, 9.0), (x - 2.0, 9.0), (x - 7.0, 18.0), (x + 1.0, 7.0), (x - 2.0, 7.0), (x + 3.0, 0.0)];
-            p.contours(&[bolt], a, rgb(0xdacbff).alpha(0.73));
+        if self.sky == Fog {
+            for (at, y, r) in [(0.17, 27.2, 2.4), (0.24, 25.6, 1.2), (0.82, 22.8, 1.6), (0.88, 24.4, 0.8)] {
+                halo(p, at * a.w, y, 5.5 * r, rgb(0xffb35e), 0.55);
+                halo(p, at * a.w, y, r, rgb(0xffe7ac), 2.6);
+            }
         }
     }
 
@@ -100,27 +101,10 @@ impl Scene {
             let x = tile as f32 * w;
             match self.sky {
                 Clear => {
-                    for i in 0..21 {
-                        let y = ((i * 13 + 7) % 39) as f32;
+                    for i in (0..21).step_by(4) {
                         let x = x + w * ((i * 37) % 97) as f32 / 97.0;
-                        if self.day {
-                            if i % 4 == 0 {
-                                let sun = rgb(0xffda98);
-                                p.fill_gradient(rect(x, 0.0, 15.0, 40.0), 0.0, &[(0.0, sun.alpha(0.0)), (0.5, sun.alpha(0.09)), (1.0, sun.alpha(0.0))], true);
-                            }
-                        } else {
-                            p.circle(x, y, if i % 4 == 0 { 0.9 } else { 0.5 }, light.alpha(0.65));
-                        }
-                    }
-                }
-                Fog => {
-                    for i in 0..8 {
-                        let a = x + w * ((i * 13) % 17) as f32 / 17.0;
-                        for n in 1..=5 {
-                            let h = n as f32 * 0.8;
-                            let clear = light.alpha(0.0);
-                            p.fill_gradient(rect(a, 3.0 + i as f32 * 5.0 - h, w * 0.85, h * 2.0), h, &[(0.0, clear), (0.45, light.alpha(0.037)), (1.0, clear)], true);
-                        }
+                        let sun = rgb(0xffda98);
+                        p.fill_gradient(rect(x, 0.0, 15.0, 40.0), 0.0, &[(0.0, sun.alpha(0.0)), (0.5, sun.alpha(0.09)), (1.0, sun.alpha(0.0))], true);
                     }
                 }
                 _ => {
@@ -170,19 +154,36 @@ impl Scene {
         visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: 0.0, Z: 0.0 })?;
         let size = Vector2 { X: r.w, Y: r.h };
         visual.SetSize(size)?;
-        let k = r.h / 40.0;
-        let w = r.w / k;
+        // Keep enough detail when the shared strip stretches the clock in both axes.
+        let k = 2.0 * r.h / 40.0;
+        let w = 40.0 * r.w / r.h;
         let mask = gfx.layer()?;
         paint_mask(&mask, r, false)?;
         let mut layers = vec![];
-        let wet = matches!(self.sky, Sky::Rain | Sky::Storm | Sky::Snow);
-        for i in 0..if wet { 3 } else { 2 } {
+        use Effect::*;
+        let effects: &[Effect] = match self.sky {
+            Sky::Clear if !self.day => &[Base, Stars(0), Stars(1), Stars(2), Stars(3)],
+            Sky::Fog => &[Base, Mist(false), Mist(true)],
+            Sky::Storm if self.animate => &[Base, Drift, Flash(false), Flash(true), Fall],
+            Sky::Storm | Sky::Snow | Sky::Rain => &[Base, Drift, Fall],
+            _ => &[Base, Drift],
+        };
+        for &effect in effects {
             let layer = gfx.layer()?;
-            match i {
-                0 => layer.paint(w, 40.0, k, |p| self.base(p))?,
-                1 => layer.paint(2.0 * w, 40.0, k, |p| self.drift(p, w))?,
-                _ => layer.paint(w, 80.0, k, |p| self.fall(p))?,
+            match effect {
+                Base => layer.paint(w, 40.0, k, |p| self.base(p))?,
+                Drift => layer.paint(2.0 * w, 40.0, k, |p| self.drift(p, w))?,
+                Fall => layer.paint(w, 80.0, k, |p| self.fall(p))?,
+                Stars(group) => layer.paint(w, 40.0, k, |p| stars(p, group, self.dark))?,
+                Flash(left) => layer.paint(w, 40.0, k, |p| lightning(p, left))?,
+                Mist(low) => layer.paint(2.0 * w, 40.0, k, |p| {
+                    let tile = fog((2.0 * r.w).round() as u32, (2.0 * r.h).round() as u32, self.dark, low);
+                    for x in [0.0, w] {
+                        p.image(&tile, rect(x, 0.0, w, 40.0), 0.0, 1.0);
+                    }
+                })?,
             }
+            layer.brush().SetScale(Vector2 { X: 0.5, Y: 0.5 })?;
             let brush = c.CreateMaskBrush()?;
             brush.SetSource(layer.brush())?;
             brush.SetMask(mask.brush())?;
@@ -190,15 +191,47 @@ impl Scene {
             sprite.SetSize(size)?;
             sprite.SetBrush(&brush)?;
             visual.Children()?.InsertAtTop(&sprite)?;
-            if self.animate && i != 0 {
-                let (axis, from, to, seconds) =
-                    if i == 1 { (h!("Offset.X"), 0.0, -r.w, if self.sky == Sky::Clear { 42.0 } else { 23.0 }) } else { (h!("Offset.Y"), -r.h, 0.0, if self.sky == Sky::Snow { 3.8 } else { 0.72 }) };
+            if self.animate && !matches!(effect, Base) {
                 let a = c.CreateScalarKeyFrameAnimation()?;
-                a.InsertKeyFrame(0.0, from)?;
-                a.InsertKeyFrameWithEasingFunction(1.0, to, &c.CreateLinearEasingFunction()?)?;
+                let linear = c.CreateLinearEasingFunction()?;
+                let seconds = match effect {
+                    Stars(group) => {
+                        for i in 0..=8 {
+                            let t = i as f32 / 8.0;
+                            let value = 0.56 + 0.39 * (std::f32::consts::TAU * t + group as f32 * 1.57).sin();
+                            a.InsertKeyFrame(t, value)?;
+                        }
+                        2.4 + group as f32 * 0.83
+                    }
+                    Flash(left) => {
+                        sprite.SetOpacity(0.0)?;
+                        let start = if left { 7.2 } else { 1.0 };
+                        a.InsertKeyFrame(0.0, 0.0)?;
+                        for (dt, opacity) in [(0.0, 0.0), (0.04, 1.0), (0.16, 0.15), (0.19, 0.95), (0.29, 0.38), (0.58, 0.0)] {
+                            a.InsertKeyFrameWithEasingFunction((start + dt) / 12.4, opacity, &linear)?;
+                        }
+                        a.InsertKeyFrame(1.0, 0.0)?;
+                        12.4
+                    }
+                    _ => {
+                        let (from, to, duration) = match effect {
+                            Fall => (-r.h, 0.0, if self.sky == Sky::Snow { 3.8 } else { 0.72 }),
+                            Mist(true) => (-r.w, 0.0, 53.0),
+                            Mist(false) => (0.0, -r.w, 36.0),
+                            _ => (0.0, -r.w, if self.sky == Sky::Clear { 42.0 } else { 23.0 }),
+                        };
+                        a.InsertKeyFrame(0.0, from)?;
+                        a.InsertKeyFrameWithEasingFunction(1.0, to, &linear)?;
+                        duration
+                    }
+                };
                 a.SetDuration(span(Duration::from_secs_f32(seconds)))?;
                 a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
-                layer.brush().StartAnimation(axis, &a)?;
+                match effect {
+                    Stars(_) | Flash(_) => sprite.StartAnimation(h!("Opacity"), &a)?,
+                    Fall => layer.brush().StartAnimation(h!("Offset.Y"), &a)?,
+                    _ => layer.brush().StartAnimation(h!("Offset.X"), &a)?,
+                }
             }
             layers.push(layer);
         }
@@ -206,9 +239,123 @@ impl Scene {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Effect {
+    Base,
+    Drift,
+    Fall,
+    Mist(bool),
+    Stars(usize),
+    Flash(bool),
+}
+
+fn halo(p: &Painter, x: f32, y: f32, radius: f32, color: Color, strength: f32) {
+    for n in 1..=16 {
+        p.circle(x, y, radius * n as f32 / 16.0, color.alpha(strength / 16.0));
+    }
+}
+
+fn stars(p: &Painter, group: usize, dark: bool) {
+    let light = if dark { Color::WHITE } else { rgb(0x314772) };
+    for i in (group..40).step_by(4) {
+        let x = p.area().w * ((i * 37 + 3) % 101) as f32 / 101.0;
+        let y = ((i * i * 11 + i * 23 + 3) % 103) as f32 * 0.39;
+        if (x - 12.0).hypot(y - 7.0) < 11.0 {
+            continue;
+        }
+        if i % 7 == 0 {
+            p.fill(rect(x - 1.3, y - 0.15, 2.6, 0.3), 0.15, light.alpha(0.7));
+            p.fill(rect(x - 0.15, y - 1.5, 0.3, 3.0), 0.15, light.alpha(0.7));
+        }
+        p.circle(x, y, 0.25 + (i % 5) as f32 * 0.085, light);
+    }
+}
+
+fn lightning(p: &Painter, left: bool) {
+    let w = p.area().w;
+    let x = if left { w * 0.2 } else { w * 0.8 };
+    let mut seed: u32 = if left { 163 } else { 17 };
+    let mut random = || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed as f32 / u32::MAX as f32 - 0.5
+    };
+    halo(p, x, 9.0, 56.0, rgb(0x969fff), 0.85);
+    halo(p, x, 9.0, 26.0, rgb(0xe4ebff), 1.1);
+    let stroke = |path: &[(f32, f32)], width: f32, color| {
+        let mut shape = path.to_vec();
+        shape.extend(path.iter().rev().map(|(x, y)| (x + width, *y)));
+        p.contours(&[shape], p.area(), color);
+    };
+    let mut path = vec![(x, -1.0)];
+    for j in 1..=22 {
+        let (px, _) = path[j - 1];
+        let point = (px + random() * 5.2, j as f32 * 2.0 + random() * 1.8);
+        path.push(point);
+        if j % 3 == 1 {
+            let mut branch = vec![point];
+            let dx = if j % 2 == 0 { 1.6 } else { -1.6 };
+            for _ in 0..7 {
+                let &(bx, by) = branch.last().unwrap();
+                branch.push((bx + dx + random() * 2.5, by + 1.1 + random() * 1.9));
+            }
+            stroke(&branch, 0.42, rgb(0xd0d8ff).alpha(0.82));
+        }
+    }
+    for (width, alpha) in [(3.2, 0.16), (1.6, 0.35), (0.85, 0.7)] {
+        let glow: Vec<_> = path.iter().map(|(x, y)| (x - width * 0.5 + 0.25, *y)).collect();
+        stroke(&glow, width, rgb(0xb7bdff).alpha(alpha));
+    }
+    stroke(&path, 0.54, Color::WHITE);
+}
+
+// Periodic value noise makes the two veils loop without a visible join.
+fn noise(u: f32, v: f32, period: u32) -> f32 {
+    let at = |x: u32, y: u32| {
+        let n = (x % period).wrapping_mul(0x9e3779b9) ^ y.wrapping_mul(0x85ebca6b);
+        let n = (n ^ (n >> 16)).wrapping_mul(0x7feb352d);
+        (n ^ (n >> 15)) as f32 / u32::MAX as f32 - 0.5
+    };
+    let smooth = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (x, y) = (u as u32, v as u32);
+    let a = smooth(u.fract());
+    let b = smooth(v.fract());
+    let row = |j| at(x, j) * (1.0 - a) + at(x + 1, j) * a;
+    row(y) * (1.0 - b) + row(y + 1) * b
+}
+
+fn fog(w: u32, h: u32, dark: bool, low: bool) -> Rc<smooth_compose::Bitmap> {
+    let ink = if dark { [240, 234, 222] } else { [104, 79, 56] };
+    let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        let v = (y as f32 + 0.5) / h as f32;
+        for x in 0..w {
+            let u = (x as f32 + 0.5) / w as f32;
+            let mut z = 0.0;
+            for f in [1, 2, 4, 8, 16, 32] {
+                z += noise(u * (3 * f) as f32, (if low { 11.0 } else { 30.0 }) + v * 2.35 * f as f32, 3 * f) / f as f32;
+            }
+            let t = ((v - 0.41 + 0.52 * z) * 1.95).clamp(0.0, 1.0);
+            let alpha = if low { 0.47 * t * t * (3.0 - 2.0 * t) * (0.45 + 0.27 * z) } else { 0.73 * (0.36 + z * 0.66).clamp(0.0, 1.0) * (0.55 + 0.45 * v) };
+            pixels.extend(ink.map(|c| (c as f32 * alpha).round() as u8));
+            pixels.push((255.0 * alpha).round() as u8);
+        }
+    }
+    smooth_compose::Bitmap::new(w, h, pixels)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fog_is_low_and_seamless() {
+        let mist = fog(328, 100, true, true);
+        for row in mist.bgra.chunks_exact(mist.w as usize * 4) {
+            assert!(row[3].abs_diff(row[row.len() - 1]) < 10);
+        }
+        assert!(mist.bgra[..328 * 4].iter().all(|&b| b < 5));
+        assert!(mist.bgra[99 * 328 * 4..].iter().any(|&b| b > 45));
+    }
+
     #[test]
     fn band_softens_both_edges_without_dimming_the_middle() {
         let mask = band_mask(164, 50);
@@ -232,7 +379,12 @@ mod tests {
                 assert_eq!(bg.visual.Scale().unwrap().X, 1.2);
                 bg.set_banded(r, false).unwrap();
                 assert_eq!(bg.visual.Scale().unwrap().X, 1.0);
-                let _still = Scene { dark: false, animate: false, ..scene }.build(&easel.gfx, rect(0.0, 0.0, 126.0, 40.0)).unwrap();
+                let still = Scene { dark: false, animate: false, ..scene }.build(&easel.gfx, rect(0.0, 0.0, 126.0, 40.0)).unwrap();
+                if sky == Sky::Storm {
+                    // Neither flash should be left on screen when motion is disabled.
+                    assert_eq!(bg.visual.Children().unwrap().Count().unwrap(), 5);
+                    assert_eq!(still.visual.Children().unwrap().Count().unwrap(), 3);
+                }
             }
         }
     }
