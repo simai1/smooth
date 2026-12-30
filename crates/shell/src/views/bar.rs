@@ -987,6 +987,7 @@ struct WindowMarks<'a> {
     on: bool,
     alert: bool,
     windows: &'a [isize],
+    opened: &'a [isize],
     active: isize,
     key: &'a str,
 }
@@ -1017,7 +1018,8 @@ fn window_marks(m: WindowMarks, out: &mut Vec<Sprite>) {
         return;
     }
     let active_idx = if m.on {
-        m.windows.iter().position(|&h| h == m.active).map(|i| i.min(shown - 1))
+        // Focus changes the stacking order. Keep marks in opening order, like wheel switching.
+        m.opened.iter().filter(|h| m.windows.contains(h)).position(|&h| h == m.active).or_else(|| m.windows.iter().position(|&h| h == m.active)).map(|i| i.min(shown - 1))
     } else if m.alert {
         Some(0)
     } else {
@@ -1167,7 +1169,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 line(format!("line:{key}"), icon.w, c.faint.alpha(c.faint.a * 0.6));
             } else if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
                 let lines = st.cfg.bar.marks == Marks::Lines;
-                window_marks(WindowMarks { slot: r, icon_w: icon.w, edge, pal: c, lines, on, alert, windows: &t.windows, active: st.active, key: &key }, &mut ui.out.sprites);
+                window_marks(WindowMarks { slot: r, icon_w: icon.w, edge, pal: c, lines, on, alert, windows: &t.windows, opened: &st.opened, active: st.active, key: &key }, &mut ui.out.sprites);
             }
         });
     }
@@ -2029,9 +2031,29 @@ mod tests {
         let slot = rect(0.0, 0.0, SLOT, PILL_H);
         for (wins, active, expected) in [(vec![1], 1, 1), (vec![1, 2], 1, 2), (vec![1, 2, 3], 2, 3), (vec![1, 2, 3, 4, 5], 0, 4)] {
             let mut out = vec![];
-            window_marks(WindowMarks { slot, icon_w: 26.0, edge: Edge::Bottom, pal: c, lines: false, on: wins.contains(&active), alert: false, windows: &wins, active, key: "app" }, &mut out);
+            window_marks(
+                WindowMarks { slot, icon_w: 26.0, edge: Edge::Bottom, pal: c, lines: false, on: wins.contains(&active), alert: false, windows: &wins, opened: &wins, active, key: "app" },
+                &mut out,
+            );
             assert_eq!(out.len(), expected);
             assert!(out.iter().all(|s| s.r.x >= 0.0 && s.r.right() <= SLOT));
+        }
+    }
+    #[test]
+    fn active_mark_follows_the_window_when_focus_reorders_the_group() {
+        use super::*;
+        let pal = State::new(Default::default(), plain()).pal;
+        let slot = rect(0.0, 0.0, SLOT, PILL_H);
+        for lines in [false, true] {
+            for (windows, expected) in [([20, 10], 0), ([10, 20], 1)] {
+                let mut out = vec![];
+                window_marks(
+                    WindowMarks { slot, icon_w: 26.0, edge: Edge::Bottom, pal, lines, on: true, alert: false, windows: &windows, opened: &[20, 30, 10], active: windows[0], key: "app" },
+                    &mut out,
+                );
+                assert!(matches!(out[expected].draw, Drawn::Dot(c) if c == pal.accent));
+                assert!(matches!(out[1 - expected].draw, Drawn::Dot(c) if c == pal.faint));
+            }
         }
     }
     #[test]
