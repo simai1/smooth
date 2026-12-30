@@ -146,7 +146,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
-            Island::ShowDesktop => Some(s.label.clone()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
@@ -258,8 +257,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Github => w("GitHub"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
+        Island::Status | Island::Apps | Island::Tray | Island::ShowDesktop | Island::Desktops => None,
     }
 }
 
@@ -694,9 +692,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill if f.down => return brief(f, st, st.pill(ctx.monitor)),
         Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
-        Island::Tray => return, // Pinned icons share the status bar.
+        Island::Tray | Island::ShowDesktop => return, // Both share the status bar.
         Island::Desktops => return desks(f, st),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
             tray(f, st, ctx);
@@ -796,33 +793,37 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
             // With everything hidden there would be no island left to click on.
             let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
-            if !clock && date.is_empty() {
-                f.gap(6.0);
-                return;
+            if clock || !date.is_empty() {
+                let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
+                let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
+                chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
+                    let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
+                    if f.down {
+                        return lines(f, if clock { &time } else { "" }, &date);
+                    }
+                    if !clock {
+                        return f.text(&date, 13.0, 400, c.dim);
+                    }
+                    if st.cfg.status.two_lines && !date.is_empty() {
+                        let w = f.wide(&date, 11.0, 400).max(f.wide(&time, 12.5, 600)).max(f.wide(&like, 12.5, 600)).ceil() + 1.0;
+                        return f.add(w, |ui, r| {
+                            ui.center(&time, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
+                            ui.center(&date, rect(r.x, r.cy() + 1.0, r.w, 14.0), 11.0, 400, c.dim);
+                        });
+                    }
+                    if !date.is_empty() {
+                        f.text(&date, 13.0, 400, c.dim);
+                        f.gap(7.0);
+                    }
+                    f.sized(&time, &like, 13.5, 600, c.text);
+                });
             }
-            let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
-            let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
-            chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
-                let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
-                if f.down {
-                    return lines(f, if clock { &time } else { "" }, &date);
-                }
-                if !clock {
-                    return f.text(&date, 13.0, 400, c.dim);
-                }
-                if st.cfg.status.two_lines && !date.is_empty() {
-                    let w = f.wide(&date, 11.0, 400).max(f.wide(&time, 12.5, 600)).max(f.wide(&like, 12.5, 600)).ceil() + 1.0;
-                    return f.add(w, |ui, r| {
-                        ui.center(&time, rect(r.x, r.cy() - 16.0, r.w, 17.0), 12.5, 600, c.text);
-                        ui.center(&date, rect(r.x, r.cy() + 1.0, r.w, 14.0), 11.0, 400, c.dim);
-                    });
-                }
-                if !date.is_empty() {
-                    f.text(&date, 13.0, 400, c.dim);
-                    f.gap(7.0);
-                }
-                f.sized(&time, &like, 13.5, 600, c.text);
-            });
+            if st.islands_on(ctx.monitor).any(|i| i == Island::ShowDesktop) {
+                let label = super::settings::island_name(Island::ShowDesktop);
+                chunk(f, label, String::new(), Some(label.into()), Act::ShowDesktop, &mut |f| {
+                    f.add(18.0, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text));
+                });
+            }
             f.gap(6.0);
             return;
         }
@@ -1879,10 +1880,21 @@ mod tests {
         smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None }
     }
     #[test]
-    fn show_desktop_is_a_button_without_a_panel() {
+    fn show_desktop_is_the_last_status_button_even_without_the_clock() {
         use super::*;
-        let st = State::new(Default::default(), plain());
-        assert!(matches!(whole(&st, Island::ShowDesktop, 0), Some((_, Act::ShowDesktop))));
+        let mut st = State::new(Default::default(), plain());
+        let easel = crate::ui::tests::Easel::new();
+        let ctx = crate::ui::tests::screen(1080.0);
+        st.cfg.bar.put(Island::ShowDesktop, Some(smooth_core::config::Zone::Right));
+        for clock in [true, false] {
+            st.cfg.status.show(Symbol::Clock, clock);
+            st.cfg.status.date = DateShows::Off;
+            let status = size(&st, &easel.gfx.shared, ctx, Island::Status);
+            let out = easel.draw(&st, ctx, status, |ui| draw(ui, Island::Status));
+            let (button, rest) = out.spots.split_last().unwrap();
+            assert!(matches!(button.act, Act::ShowDesktop));
+            assert!(rest.iter().all(|s| s.r.right() <= button.r.x));
+        }
     }
 
     #[test]
@@ -2096,7 +2108,7 @@ mod tests {
             for i in Island::ALL.iter().copied() {
                 let (w, h) = size(&st, &sh, ctx, i);
                 assert_eq!(w, if i == Island::Pill { PILL_H } else { H }, "{i:?}");
-                assert!(h > 0.0 || i == Island::Tray, "{i:?}");
+                assert!(h > 0.0 || matches!(i, Island::Tray | Island::ShowDesktop), "{i:?}");
             }
             assert_eq!(size(&st, &sh, ctx, Island::Pill).1, pill_slot(&st, &sh));
             // Pointed at it says all, and is as wide as on a bar that lies.

@@ -742,6 +742,11 @@ fn islands(l: &mut List) {
     };
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
+        if i == Island::ShowDesktop {
+            let on = now.is_some();
+            l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| c.bar.put(i, (!on).then_some(Zone::Right)))));
+            continue;
+        }
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
         // Pinned tray icons move with the status bar.
         if i == Island::Tray {
