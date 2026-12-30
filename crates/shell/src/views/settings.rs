@@ -1210,6 +1210,50 @@ fn asked(o: Outcome, who: Who) -> String {
     }
     .into()
 }
+/// Use the same placements as the account rows, including before Desktop's first reply.
+fn antigravity_accounts(st: &State) -> Vec<(String, String, Showing)> {
+    let mut groups: Vec<_> = st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|(p, _)| p.maker == "Antigravity").map(|(p, place)| (p.id.clone(), p.name.clone(), place)).collect();
+    if groups.is_empty() {
+        for (name, default) in [("Gemini Models", Showing::Bar), ("Claude and GPT models", Showing::Panel)] {
+            let id = format!("antigravity:{name}");
+            let place = st.cfg.ai.accounts.get(&id).copied().unwrap_or(default);
+            groups.push((id, name.into(), place));
+        }
+    }
+    groups
+}
+
+pub fn antigravity_groups(st: &State) -> Vec<(String, bool, Change)> {
+    let groups = Rc::new(antigravity_accounts(st));
+    let count = groups.iter().filter(|g| g.2.on_bar()).count();
+    let choose = |only: Option<usize>| -> Change {
+        let groups = groups.clone();
+        Rc::new(move |c| {
+            for (i, (id, _, place)) in groups.iter().enumerate() {
+                let panel = c.ai.accounts.get(id).unwrap_or(place).in_panel();
+                c.ai.accounts.insert(id.clone(), Showing::places(only.is_none_or(|n| n == i), panel));
+            }
+        })
+    };
+    let mut options: Vec<_> = groups.iter().enumerate().map(|(i, (_, name, place))| (name.clone(), count == 1 && place.on_bar(), choose(Some(i)))).collect();
+    if groups.len() > 1 {
+        options.push((tr("All").into(), count == groups.len(), choose(None)));
+    }
+    options.push((tr("Off").into(), count == 0, choose(Some(groups.len()))));
+    options
+}
+
+fn card(l: &mut List, id: String, name: &str, place: Showing) {
+    l.switch(
+        name,
+        tr("In the panel"),
+        place.in_panel(),
+        Act::Set(Rc::new(move |c| {
+            c.ai.accounts.insert(id.clone(), Showing::places(place.on_bar(), !place.in_panel()));
+        })),
+    );
+}
+
 fn ai(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
@@ -1245,6 +1289,7 @@ fn ai(l: &mut List) {
         c.ai.ask_claude = !(c.ai.claude && c.ai.ask_claude);
         c.ai.claude |= c.ai.ask_claude;
     });
+    l.section("OpenAI");
     l.toggle("Codex", tr("Reads what it writes down on this PC"), cfg.ai.codex, |c| {
         c.ai.codex ^= true;
         c.ai.ask_codex &= c.ai.codex;
@@ -1253,7 +1298,68 @@ fn ai(l: &mut List) {
         c.ai.ask_codex = !(c.ai.codex && c.ai.ask_codex);
         c.ai.codex |= c.ai.ask_codex;
     });
+    let places = seats(&cfg.ai, &st.accounts);
+    if cfg.ai.codex {
+        for (p, &place) in st.accounts.iter().zip(&places).filter(|(p, _)| p.maker == "Codex") {
+            let id = p.id.clone();
+            l.switch(
+                tr("On the bar"),
+                &p.name,
+                place.on_bar(),
+                Act::Set(Rc::new(move |c| {
+                    c.ai.accounts.insert(id.clone(), Showing::places(!place.on_bar(), place.in_panel()));
+                })),
+            );
+            card(l, p.id.clone(), &p.name, place);
+        }
+    }
+    l.section("Google Antigravity");
     l.toggle("Antigravity", &asked(st.found.asked[Who::Antigravity as usize], Who::Antigravity), cfg.ai.antigravity, |c| c.ai.antigravity ^= true);
+    if cfg.ai.antigravity {
+        let options = antigravity_groups(st);
+        let widest = options.iter().map(|o| l.ui.p.measure(&o.0, 13.0, 600)).fold(0.0, f32::max);
+        let label = options.iter().find(|o| o.1).map_or("—", |o| o.0.as_str());
+        l.select(tr("Model group"), tr("On the bar"), label, widest, Menu::AntigravityGroups);
+        for (id, name, place) in antigravity_accounts(st) {
+            card(l, id, &name, place);
+        }
+    }
+    let account = |l: &mut List, p: &smooth_core::usage::Plan, seat: Showing| {
+        let left = match &p.shown(&cfg.ai, utc(st))[..] {
+            [] => p.balance.as_ref().map_or(String::new(), |b| tr("{} left").replace("{}", &b.text())),
+            [w] => limit(&cfg.ai, w.used),
+            all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" · "),
+        };
+        let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(smooth_core::i18n::comma());
+        let to = |s: Showing| -> Change {
+            let id = p.id.clone();
+            Rc::new(move |c: &mut Config| {
+                c.ai.accounts.insert(id.clone(), s);
+            })
+        };
+        l.pick(&p.name, &sub, &[(tr("On the bar"), Showing::Bar), (tr("In the panel"), Showing::Panel), (tr("Hidden"), Showing::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+    };
+    if cfg.ai.antigravity {
+        for (p, seat) in st.accounts.iter().zip(&places).filter(|(p, _)| p.maker == "Antigravity") {
+            if seat.on_bar() {
+                let both = format!("{} + {}", tr("Session"), tr("Week"));
+                let options = [(tr("Auto"), QuotaPeriod::Auto), (tr("Session"), QuotaPeriod::Session), (tr("Week"), QuotaPeriod::Week), (&both, QuotaPeriod::Both)];
+                let picks = options.map(|(label, period)| {
+                    let id = p.id.clone();
+                    let change: Change = Rc::new(move |c| {
+                        if period == QuotaPeriod::Auto {
+                            c.ai.antigravity_periods.remove(&id);
+                        } else {
+                            c.ai.antigravity_periods.insert(id.clone(), period);
+                        }
+                    });
+                    (label, p.period(&cfg.ai) == period, change)
+                });
+                l.pick(tr("Which limit"), &p.name, &picks);
+            }
+        }
+    }
+    l.section(tr("Something else"));
     for (i, s) in cfg.ai.sources.iter().enumerate() {
         let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
         let sub = match st.found.own.get(i) {
@@ -1266,22 +1372,11 @@ fn ai(l: &mut List) {
     }
     l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
     l.button(tr("Example of such a file"), tr("Any program or script can write one"), tr("Copy"), Act::Copy(EXAMPLE.into()));
-    if !st.accounts.is_empty() {
+    let other = |p: &smooth_core::usage::Plan| !matches!(p.maker.as_str(), "Antigravity" | "Codex");
+    if st.accounts.iter().any(other) {
         l.section(tr("Accounts"));
-        for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
-            let left = match &p.shown(&cfg.ai, utc(st))[..] {
-                [] => p.balance.as_ref().map_or(String::new(), |b| tr("{} left").replace("{}", &b.text())),
-                [w] => limit(&cfg.ai, w.used),
-                all => all.iter().map(|w| super::bar::percent(cfg.ai.shown(w.used / 100.0))).collect::<Vec<_>>().join(" · "),
-            };
-            let sub = [&p.maker, &left].into_iter().filter(|s| !s.is_empty() && **s != p.name).cloned().collect::<Vec<_>>().join(smooth_core::i18n::comma());
-            let to = |s: Showing| -> Change {
-                let id = p.id.clone();
-                Rc::new(move |c: &mut Config| {
-                    c.ai.accounts.insert(id.clone(), s);
-                })
-            };
-            l.pick(&p.name, &sub, &[(tr("On the bar"), Showing::Bar), (tr("In the panel"), Showing::Panel), (tr("Hidden"), Showing::Hidden)].map(|(n, s)| (n, seat == s, to(s))));
+        for (p, seat) in st.accounts.iter().zip(places).filter(|(p, _)| other(p)) {
+            account(l, p, seat);
         }
     }
     l.section(tr("On the bar"));
@@ -1466,6 +1561,7 @@ mod tests {
             "feeds.calendars",
             "ai.sources",
             "ai.accounts",
+            "ai.antigravity_periods",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

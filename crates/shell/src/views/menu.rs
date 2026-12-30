@@ -309,6 +309,7 @@ fn items(st: &State, ctx: Ctx, m: &Menu) -> Vec<Option<Item>> {
             };
             std::iter::once(line("", tr("Automatic"))).chain(st.cards().iter().map(|c| line(c, c))).collect()
         }
+        Menu::AntigravityGroups => super::settings::antigravity_groups(st).into_iter().map(|(name, selected, change)| i(if selected { g::CHECK } else { NONE }, &name, Act::Set(change))).collect(),
         Menu::Limits => {
             let now = st.cfg.ai.detail;
             let line = |(which, label): (Detail, &str)| i(if now == which { g::CHECK } else { NONE }, label, Act::Set(std::rc::Rc::new(move |c| c.ai.detail = which)));
@@ -492,6 +493,30 @@ fn rows(ui: &mut Ui, mut a: Rect, items: Vec<Option<Item>>, row: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn antigravity_group_can_be_selected_before_limits_arrive() {
+        use smooth_core::config::Showing;
+        let mut st = crate::ui::tests::state();
+        st.accounts.clear();
+        let menu = |st: &State| items(st, crate::ui::tests::screen(1080.0), &Menu::AntigravityGroups).into_iter().flatten().collect::<Vec<_>>();
+        let choices = menu(&st);
+        assert_eq!(choices.len(), 4);
+        let Act::Set(select) = &choices[1].act else { panic!() };
+        select(&mut st.cfg);
+        assert_eq!(st.cfg.ai.accounts["antigravity:Gemini Models"], Showing::Panel);
+        assert_eq!(st.cfg.ai.accounts["antigravity:Claude and GPT models"], Showing::Bar);
+        assert_eq!(menu(&st)[1].glyph, g::CHECK);
+        let Act::Set(all) = &choices[2].act else { panic!() };
+        all(&mut st.cfg);
+        assert_eq!(menu(&st)[2].glyph, g::CHECK);
+        st.cfg.ai.accounts.insert("antigravity:Claude and GPT models".into(), Showing::Hidden);
+        all(&mut st.cfg);
+        assert_eq!(st.cfg.ai.accounts["antigravity:Claude and GPT models"], Showing::BarOnly);
+        let Act::Set(off) = &choices[3].act else { panic!() };
+        off(&mut st.cfg);
+        assert_eq!(st.cfg.ai.accounts["antigravity:Claude and GPT models"], Showing::Hidden);
+        assert_eq!(st.cfg.ai.accounts["antigravity:Gemini Models"], Showing::Panel);
+    }
     #[test]
     fn the_typeface_in_use_comes_first_and_only_once() {
         let mut st = crate::ui::tests::state();

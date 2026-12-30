@@ -815,6 +815,7 @@ On the bar = बार पर
 In the panel = पैनल में
 Hidden = छिपा हुआ
 Which limit = कौन-सी सीमा
+Model group = मॉडल समूह
 Accounts of one service together = एक सेवा के खाते एक साथ
 In short lines, for those who have many = छोटी पंक्तियों में, उनके लिए जिनके पास कई खाते हैं
 Session and week together = सत्र और सप्ताह एक साथ

@@ -825,6 +825,7 @@ On the bar = روی نوار
 In the panel = در پنل
 Hidden = پنهان
 Which limit = کدام سهمیه
+Model group = گروه مدل‌ها
 Accounts of one service together = حساب‌های یک سرویس با هم
 In short lines, for those who have many = در خط‌های کوتاه، برای کسانی که حساب‌های زیادی دارند
 Session and week together = نشست و هفته با هم

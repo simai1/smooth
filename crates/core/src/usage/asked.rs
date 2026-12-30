@@ -94,18 +94,18 @@ pub fn codex_report(answer: &Value, seen: i64) -> Report {
     report("codex", "Codex", windows.into_iter().flatten().collect(), seen)
 }
 
-/// The answer of `agy usage --json`, one plan per group of models.
+/// Desktop quota summary or `agy usage --json`, one plan per group of models.
 pub fn antigravity_report(text: &str, seen: i64) -> Vec<Plan> {
     let parsed = serde_json::from_str::<Value>(text).ok().or_else(|| {
         let start = text.find('{')?;
         serde_json::from_str::<Value>(&text[start..]).ok()
     });
     let Some(v) = parsed else { return vec![] };
-    let Some(groups) = v.pointer("/command/data/groups").or_else(|| v.get("groups")).and_then(Value::as_array) else { return vec![] };
+    let Some(groups) = v.pointer("/response/groups").or_else(|| v.pointer("/command/data/groups")).or_else(|| v.get("groups")).and_then(Value::as_array) else { return vec![] };
     groups
         .iter()
         .filter_map(|group| {
-            let name = group.get("name")?.as_str().filter(|n| !n.is_empty())?;
+            let name = group.get("displayName").or_else(|| group.get("name"))?.as_str().filter(|n| !n.is_empty())?;
             let window = |b: &Value| {
                 let length = match b.get("window").and_then(Value::as_str) {
                     Some("5h") => 5 * 3600,
@@ -113,12 +113,12 @@ pub fn antigravity_report(text: &str, seen: i64) -> Vec<Plan> {
                     Some("monthly") => MONTH,
                     _ => 0,
                 };
-                let used = num(b, &["remaining_fraction"])
+                let used = num(b, &["remainingFraction", "remaining_fraction"])
                     .map(|r| 100.0 - r * 100.0)
                     .or_else(|| num(b, &["used_fraction"]).map(|u| u * 100.0))
                     .or_else(|| num(b, &["used_percent", "usedPercent", "used_percentage"]))?
                     .clamp(0.0, 100.0) as f32;
-                let resets_at = b.get("reset_time").or_else(|| b.get("resets_at")).or_else(|| b.get("resetsAt")).and_then(moment).unwrap_or(0);
+                let resets_at = b.get("resetTime").or_else(|| b.get("reset_time")).or_else(|| b.get("resets_at")).or_else(|| b.get("resetsAt")).and_then(moment).unwrap_or(0);
                 Some(Window { used, resets_at, length, ..Default::default() })
             };
             let mut windows: Vec<_> = group.get("buckets")?.as_array()?.iter().filter_map(window).collect();
@@ -209,6 +209,19 @@ mod tests {
         assert_eq!(of(r#"{"unit":"usd","used":"12.50","limit":"unlimited","remainingPercent":100}"#), Report::Nothing);
         let Report::Limits(p) = of(r#"{"used":"1","limit":"0"}"#) else { panic!() };
         assert_eq!(p.windows[0].used, 100.0, "none at all is none left");
+    }
+    #[test]
+    fn reads_antigravity_desktop_without_the_cli() {
+        let plans = antigravity_report(
+            r#"{"response":{"groups":[{"displayName":"Gemini Models","buckets":[
+            {"window":"weekly","remainingFraction":0.75,"resetTime":"1970-01-02T00:00:00Z"},
+            {"window":"5h","remainingFraction":1}
+        ]}]}}"#,
+            9,
+        );
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].id, "antigravity:Gemini Models");
+        assert_eq!(plans[0].windows, [win(0.0, 0, 18000), win(25.0, DAY, 7 * DAY)]);
     }
     #[test]
     fn reads_what_antigravity_reports() {

@@ -821,6 +821,7 @@ On the bar = Trên thanh
 In the panel = Trong bảng
 Hidden = Ẩn
 Which limit = Giới hạn nào
+Model group = Nhóm mô hình
 Accounts of one service together = Gộp tài khoản cùng dịch vụ
 In short lines, for those who have many = Theo dòng ngắn, cho người có nhiều tài khoản
 Session and week together = Phiên và tuần cùng lúc

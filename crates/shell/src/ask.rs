@@ -120,7 +120,10 @@ pub fn ask(who: Who, seen: Option<i64>, by: Audience) -> bool {
     let answer = match who {
         Who::Claude => find_claude().and_then(|exe| claude(&exe, &util::data_dir(), PATIENCE)).map(Answer::from),
         Who::Codex => find_codex().ok_or(Outcome::Missing).and_then(|exe| codex(&exe, &util::data_dir(), PATIENCE)).map(Answer::from),
-        Who::Antigravity => find_antigravity().ok_or(Outcome::Missing).and_then(|exe| antigravity(&exe, &util::data_dir(), PATIENCE)),
+        Who::Antigravity => match antigravity_desktop() {
+            Ok(Answer::Limits(plans)) => Ok(Answer::Limits(plans)),
+            other => find_antigravity().map_or(other, |exe| antigravity(&exe, &util::data_dir(), PATIENCE)),
+        },
     };
     MEMORY[who as usize].lock().unwrap().heard(answer);
     true
@@ -164,6 +167,27 @@ fn codex(exe: &Path, dir: &Path, time: Duration) -> Result<Report, Outcome> {
     });
     done.ok().and(answer).ok_or(Outcome::Silent)
 }
+/// Desktop leaves old hub files behind. Only use one written by a still-running server.
+fn antigravity_desktop() -> Result<Answer, Outcome> {
+    let dir = var("USERPROFILE").ok_or(Outcome::Missing)?.join(r".gemini\antigravity\daemon");
+    let mut hubs: Vec<_> = list(dir).filter(|p| named(p, "hub_") && p.extension().is_some_and(|e| e == "json")).filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).collect();
+    hubs.sort_unstable_by_key(|h| std::cmp::Reverse(h.0));
+    let (port, token) = hubs
+        .into_iter()
+        .find_map(|(modified, path)| {
+            let hub: serde_json::Value = serde_json::from_str(&util::read(path)?).ok()?;
+            let pid = u32::try_from(hub["pid"].as_u64()?).ok()?;
+            if util::started(pid)? > modified || !util::process_path(pid)?.to_ascii_lowercase().ends_with(r"\antigravity\resources\bin\language_server.exe") {
+                return None;
+            }
+            Some((u16::try_from(hub["httpPort"].as_u64()?).ok()?, hub["csrfToken"].as_str()?.to_owned()))
+        })
+        .ok_or(Outcome::Missing)?;
+    let json = smooth_platform::web::antigravity_quota(port, &token).map_err(|_| Outcome::Silent)?;
+    let plans = usage::antigravity_report(&json, util::now());
+    Ok(if plans.is_empty() { Answer::Nothing } else { Answer::Limits(plans) })
+}
+
 /// Antigravity CLI prints its model-group limits as JSON with `agy usage --json`.
 fn antigravity(exe: &Path, dir: &Path, time: Duration) -> Result<Answer, Outcome> {
     let mut all = String::new();
@@ -362,6 +386,12 @@ Start-Sleep 300"#;
         below(dir.clone(), 8, &mut found);
         assert_eq!(found, [deep.join("codex.exe")]);
         let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    #[ignore = "requires a running, signed-in Antigravity Desktop"]
+    fn reads_live_antigravity_desktop_limits() {
+        let Ok(Answer::Limits(plans)) = antigravity_desktop() else { panic!("no Desktop limits") };
+        assert!(plans.iter().any(|p| p.maker == "Antigravity" && !p.windows.is_empty()));
     }
     #[test]
     fn talks_with_antigravity() {

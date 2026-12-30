@@ -5,9 +5,9 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::{Maker, Phase};
 use smooth_core::bluetooth::{rings, DeviceKind};
-use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, Showing, StartButton, Status, Symbol};
-use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::config::{Ai, AtRest, Bar, Count, DateShows, Desks, Detail, DiskShows, Edge, GpuShows, Island, Marks, Meters, Percentage, Several, StartButton, Status, Symbol};
+use smooth_core::date::{countdown, minutes, Date, DAY};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{comma, pair, plural, span, tr};
 use smooth_core::stash::StashKind;
@@ -266,14 +266,97 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
 
 /// The AI accounts on the bar, each with the limits that stand for it. One that has none has a balance.
 fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Vec<Window>)> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 == Showing::Bar).map(|(p, _)| (p, p.shown(&st.cfg.ai, utc(st))))
+    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1.on_bar()).map(|(p, _)| (p, p.shown(&st.cfg.ai, utc(st))))
 }
-/// Limits around each other, the first one outside, in this colour until one is nearly used up.
-fn limit_rings(ui: &Ui, r: Rect, all: &[Window], radius: f32, width: f32, quiet: Color) {
+fn weekly(p: &Plan) -> Option<&Window> {
+    p.windows.iter().find(|w| w.length == 7 * DAY && w.label.is_empty())
+}
+
+/// Trace the submerged arc and close it with a small wave. The height is the fraction left.
+pub fn water(radius: f32, left: f32) -> Vec<(f32, f32)> {
+    let angle = (1.0 - 2.0 * left.clamp(0.0, 1.0)).acos();
+    let mut points = Vec::with_capacity(48);
+    for i in 0..=32 {
+        let (x, y) = (angle * (i as f32 / 16.0 - 1.0)).sin_cos();
+        points.push((radius * x, radius * y));
+    }
+    let (x, y) = points[32];
+    let amplitude = ((radius - y.abs()) * 0.45).min(radius * 0.07);
+    for i in 1..16 {
+        let t = i as f32 / 16.0;
+        points.push((x * (1.0 - 2.0 * t), y + amplitude * (t * std::f32::consts::TAU).sin()));
+    }
+    points
+}
+
+fn limit_color(c: &Palette, maker: &str, used: f32, fallback: Color) -> Color {
+    if used > 0.8 {
+        load_color(c, used)
+    } else if c.edge.is_some() {
+        fallback
+    } else {
+        match maker {
+            "Codex" | "OpenAI" => rgb(0x10a37f),
+            "Antigravity" => rgb(0x4285f4),
+            _ => fallback,
+        }
+    }
+}
+
+/// Round caps extend past both ends. Leave at least two visible pixels of track until full.
+fn google_arc(value: f32, radius: f32, width: f32) -> (f32, f32) {
+    if value >= 1.0 {
+        return (0.0, 1.0);
+    }
+    let circumference = std::f32::consts::TAU * radius;
+    let cap = width / (2.0 * circumference);
+    (cap, (value.min(1.0 - 2.0 / circumference) - 2.0 * cap).max(0.0))
+}
+
+fn limit_rings<'a>(ui: &mut Ui, r: Rect, all: &[Window], radius: f32, width: f32, quiet: Color, plan: impl Fn(usize) -> &'a Plan) {
+    let c = &ui.c;
     for (i, w) in all.iter().enumerate() {
-        let (c, v) = (&ui.c, w.used / 100.0);
-        let col = if v > 0.8 { load_color(c, v) } else { quiet };
-        ui.p.ring(r.cx(), r.cy(), radius - (width + 1.4) * i as f32, width, ui.st.cfg.ai.shown(v), col, load_track(c, v));
+        let p = plan(i);
+        let maker = p.maker.as_str();
+        let radius = radius - (width + 1.4) * i as f32;
+        let mut v = w.used / 100.0;
+        if let Some(week) = weekly(p) {
+            let now = utc(ui.st);
+            let used = (week.current(now).used / 100.0).clamp(0.0, 1.0);
+            let inner = radius - width / 2.0 - 2.4;
+            let color = limit_color(c, maker, used, c.accent);
+            ui.p.circle(r.cx(), r.cy(), inner, color.alpha(0.15));
+            if used < 1.0 {
+                let alpha = if matches!(ui.st.cfg.ai.detail, Detail::Marks | Detail::Apart) { 0.45 } else { 0.88 };
+                if used > 0.0 && ui.st.moves() && !ui.st.saving() {
+                    ui.out.water.push((r.center(inner * 2.0, inner * 2.0), 1.0 - used, color.alpha(alpha)));
+                } else {
+                    ui.p.contours(&[water(inner, 1.0 - used)], rect(r.cx(), r.cy(), 0.0, 0.0), color.alpha(alpha));
+                }
+            }
+            if let Some(session) = p.windows.iter().find(|w| w.label.is_empty() && w.length > 0 && w.length < 7 * DAY) {
+                v = session.current(now).used / 100.0;
+            }
+        }
+        let value = ui.st.cfg.ai.shown(v);
+        if maker == "Antigravity" && v <= 0.8 && c.edge.is_none() {
+            ui.p.arc(r.cx(), r.cy(), radius, width, 0.0, 1.0, load_track(c, v));
+            let (offset, span) = google_arc(value, radius, width);
+            if span <= 0.008 && value > 0.0 {
+                // In "used" mode a tiny spend is too short for four separate arcs.
+                ui.p.arc(r.cx(), r.cy(), radius, width, offset, offset + span.max(0.003), rgb(0x4285f4));
+            } else {
+                for (j, color) in [0x4285f4, 0x34a853, 0xfbbc05, 0xea4335].into_iter().enumerate() {
+                    let start = offset + j as f32 * span / 4.0;
+                    ui.p.arc(r.cx(), r.cy(), radius, width, start, start + span / 4.0, rgb(color));
+                }
+            }
+        } else {
+            ui.p.ring(r.cx(), r.cy(), radius, width, value, limit_color(c, maker, v, quiet), load_track(c, v));
+        }
+        if weekly(p).is_some() {
+            break;
+        }
     }
 }
 
@@ -832,14 +915,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let quiet = matches!(cfg.detail, Detail::Rings | Detail::Apart);
             let marks = matches!(cfg.detail, Detail::Apart | Detail::Marks);
             // The rings, their lines, and the mark in them.
-            let (size, width, mark) = match (marks, cfg.both) {
+            let mut all: Vec<_> = on_bar(st).filter(|(p, w)| !w.is_empty() || p.balance.is_some()).map(|(p, w)| (Some(p), w)).collect();
+            let both = cfg.both || all.iter().any(|(p, w)| w.len() > 1 || p.and_then(weekly).is_some());
+            let (size, width, mark) = match (marks, both) {
                 (true, true) => (29.0, 2.2, 11.0),
                 (true, false) => (26.0, 2.3, 13.0),
                 (false, both) if quiet || both => (23.5, 2.3, 0.0),
                 _ => (20.0, 3.0, 0.0),
             };
-            let mut all: Vec<_> = on_bar(st).filter(|(p, w)| !w.is_empty() || p.balance.is_some()).map(|(p, w)| (Some(p), w)).collect();
-            if cfg.detail == Detail::Rings && !cfg.both {
+            let mut combined = vec![];
+            if cfg.detail == Detail::Rings && !both {
+                combined.extend(all.iter().filter(|(_, w)| !w.is_empty()).take(3).filter_map(|(p, _)| *p));
                 let first: Vec<_> = all.iter().filter_map(|x| x.1.first().cloned()).take(3).collect();
                 all.retain(|x| x.1.is_empty());
                 if !first.is_empty() {
@@ -866,7 +952,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let mark = if ringed { mark } else { 16.0 };
                 if ringed || marks {
                     f.add(if ringed { size } else { mark }, |ui, r| {
-                        limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent });
+                        limit_rings(ui, r, windows, (size - width) / 2.0, width, if quiet { c.dim } else { c.accent }, |i| p.unwrap_or_else(|| combined[i]));
                         if let Some(p) = p.filter(|_| marks) {
                             super::marks::draw(ui.p, &p.maker, r.center(mark, mark), c.text);
                         }
@@ -1839,6 +1925,72 @@ mod tests {
         use super::*;
         let says = |count| limit(&Ai { count, ..Default::default() }, 62.0);
         assert_eq!((says(Count::Used), says(Count::Left)), ("62% used".into(), "38% left".into()));
+    }
+
+    #[test]
+    fn google_ring_leaves_a_gap_even_after_a_small_spend() {
+        let circumference = std::f32::consts::TAU * 10.6;
+        for value in [0.82, 0.97, 0.999] {
+            let (start, span) = super::google_arc(value, 10.6, 2.3);
+            let gap = (1.0 - span) * circumference - 2.3;
+            assert!((gap - ((1.0 - value) * circumference).max(2.0)).abs() < 0.001);
+            assert!((start * circumference - 1.15).abs() < 0.001);
+        }
+        assert_eq!(super::google_arc(1.0, 10.6, 2.3), (0.0, 1.0));
+    }
+
+    #[test]
+    fn antigravity_session_number_keeps_the_weekly_water() {
+        use super::*;
+        use smooth_core::config::{Animations, QuotaPeriod, Saving};
+        let easel = crate::ui::tests::Easel::new();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.look.animations = Animations::On;
+        st.cfg.look.saving = Saving::Never;
+        st.cfg.ai.detail = Detail::Numbers;
+        let windows = vec![Window { length: 18000, used: 4.0, ..Default::default() }, Window { length: 7 * DAY, used: 18.0, ..Default::default() }];
+        st.accounts.push(Plan { id: "antigravity:Gemini".into(), maker: "Antigravity".into(), windows, ..Default::default() });
+        for (period, used) in [(QuotaPeriod::Session, 4.0), (QuotaPeriod::Week, 18.0)] {
+            st.cfg.ai.antigravity_periods.insert(st.accounts[0].id.clone(), period);
+            assert_eq!(on_bar(&st).next().unwrap().1[0].used, used);
+            let out = easel.draw(&st, ctx, (160.0, H), |ui| draw(ui, Island::Ai));
+            assert_eq!(out.water.len(), 1);
+            assert_eq!(out.water[0].1, 0.82);
+        }
+    }
+
+    #[test]
+    fn weekly_water_moves_only_when_motion_is_enabled() {
+        use super::*;
+        use smooth_core::config::{Animations, Saving};
+        let easel = crate::ui::tests::Easel::new();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let mut st = State::new(Default::default(), plain());
+        st.cfg.look.animations = Animations::On;
+        st.cfg.look.saving = Saving::Never;
+        st.accounts.push(Plan { maker: "Codex".into(), windows: vec![Window { length: 7 * DAY, used: 25.0, ..Default::default() }], ..Default::default() });
+        let paint = |st: &State| easel.draw(st, ctx, (160.0, H), |ui| draw(ui, Island::Ai)).water;
+        let water = paint(&st);
+        assert_eq!(water.len(), 1);
+        let (r, left, color) = water[0];
+        assert_eq!(left, 0.75);
+        let _layer = smooth_compose::parts::water(&easel.gfx, r, left, color).unwrap();
+        st.cfg.look.saving = Saving::Always;
+        assert!(paint(&st).is_empty());
+        st.cfg.look.saving = Saving::Never;
+        st.cfg.look.animations = Animations::Off;
+        assert!(paint(&st).is_empty());
+    }
+
+    #[test]
+    fn weekly_water_stays_inside_the_ring_and_drains_from_the_top() {
+        for percent in 0..=100 {
+            let left = percent as f32 / 100.0;
+            let points = super::water(8.0, left);
+            assert!((points[0].1 - 8.0 * (1.0 - 2.0 * left)).abs() < 0.001);
+            assert!(points.iter().all(|(x, y)| x.hypot(*y) <= 8.001), "{percent}%");
+        }
     }
 
     #[test]

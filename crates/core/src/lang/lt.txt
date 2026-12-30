@@ -821,6 +821,7 @@ On the bar = Juostoje
 In the panel = Skydelyje
 Hidden = Paslėpta
 Which limit = Kuris limitas
+Model group = Modelių grupė
 Accounts of one service together = Vienos paslaugos paskyros kartu
 In short lines, for those who have many = Trumpose eilutėse, turintiems daug paskyrų
 Session and week together = Seansas ir savaitė kartu

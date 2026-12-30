@@ -463,6 +463,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Menu(Menu::App("Notes".into()))
         }
         "menu-limits" => What::Menu(Menu::Limits),
+        "menu-antigravity" => What::Menu(Menu::AntigravityGroups),
         "menu-engine" => What::Menu(Menu::Engine),
         "search-settings" => {
             (st.cfg.search.engine, st.cfg.search.apps_as) = (Engine::Own, AppsAs::List);
@@ -806,6 +807,9 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
             if let Some(b) = &s.badge {
                 b.draw(p, b.place(s.r));
             }
+        }
+        for &(r, left, color) in &out.water {
+            p.contours(&[views::bar::water(r.w / 2.0, left)], rect(r.cx(), r.cy(), 0.0, 0.0), color);
         }
         if let Some((r, c)) = out.wave {
             for i in 0..5 {

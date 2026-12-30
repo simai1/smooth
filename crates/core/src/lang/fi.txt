@@ -820,6 +820,7 @@ On the bar = Palkissa
 In the panel = Paneelissa
 Hidden = Piilotettu
 Which limit = Mikä raja
+Model group = Malliryhmä
 Accounts of one service together = Saman palvelun tilit yhdessä
 In short lines, for those who have many = Lyhyinä riveinä niille, joilla on niitä monta
 Session and week together = Istunto ja viikko yhdessä

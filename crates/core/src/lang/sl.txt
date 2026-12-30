@@ -821,6 +821,7 @@ On the bar = V vrstici
 In the panel = Na plošči
 Hidden = Skrito
 Which limit = Katera omejitev
+Model group = Skupina modelov
 Accounts of one service together = Računi iste storitve skupaj
 In short lines, for those who have many = V kratkih vrsticah, za tiste, ki jih imajo veliko
 Session and week together = Seja in teden skupaj

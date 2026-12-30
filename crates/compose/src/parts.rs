@@ -196,6 +196,37 @@ impl Wave {
     }
 }
 
+/// Slide two periods of a painted wave behind a fixed circular clip.
+pub fn water(gfx: &Rc<Gfx>, r: Rect, left: f32, color: Color) -> Result<Layer> {
+    let c = &gfx.compositor;
+    let layer = gfx.layer()?;
+    let period = r.w.ceil();
+    let level = r.h * (1.0 - left);
+    let amplitude = (r.h * 0.035).min(level.min(r.h - level) * 0.45);
+    layer.paint(period * 2.0, r.h, 1.0, |p| {
+        let mut points = vec![(0.0, r.h)];
+        for i in 0..=48 {
+            let t = i as f32 / 24.0;
+            points.push((period * t, level - amplitude * (t * std::f32::consts::TAU).sin()));
+        }
+        points.push((period * 2.0, r.h));
+        p.contours(&[points], p.area(), color);
+    })?;
+    let circle = c.CreateEllipseGeometry()?;
+    circle.SetCenter(v2(r.w / 2.0, r.h / 2.0))?;
+    circle.SetRadius(v2(r.w / 2.0, r.h / 2.0))?;
+    layer.visual.SetClip(&c.CreateGeometricClipWithGeometry(&circle)?)?;
+    layer.visual.SetSize(v2(r.w, r.h))?;
+    layer.visual.SetOffset(v3(r.x, r.y))?;
+    let a = c.CreateScalarKeyFrameAnimation()?;
+    a.InsertKeyFrame(0.0, 0.0)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, -period, &c.CreateLinearEasingFunction()?)?;
+    a.SetDuration(span(Duration::from_millis(4800)))?;
+    a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+    layer.brush().StartAnimation(h!("Offset.X"), &a)?;
+    Ok(layer)
+}
+
 /// A line of text too long for its place, passing by with soft edges.
 pub struct Marquee {
     pub visual: SpriteVisual,

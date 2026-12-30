@@ -1,5 +1,5 @@
 //! How much of an AI plan is used up, read from what the tools leave on this PC.
-use crate::config::{Ai, Number, Showing};
+use crate::config::{Ai, Number, QuotaPeriod, Showing};
 use crate::date::{Date, DAY};
 use serde_json::Value;
 
@@ -87,6 +87,14 @@ impl Window {
 }
 
 impl Plan {
+    pub fn period(&self, cfg: &Ai) -> QuotaPeriod {
+        if self.maker == "Antigravity" {
+            cfg.antigravity_periods.get(&self.id).copied().unwrap_or_default()
+        } else {
+            QuotaPeriod::Auto
+        }
+    }
+
     /// The one number that stands for the whole plan.
     pub fn main(&self, which: Number, now: i64) -> Option<Window> {
         // A limit on everything says more than one on a single model.
@@ -99,9 +107,14 @@ impl Plan {
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
     }
-    /// What the bar shows of it: that number, or the session and the week. Nothing if there is only a balance.
+    /// Only select the numbers here. The ring and water need both periods regardless of the label.
     pub fn shown(&self, cfg: &Ai, now: i64) -> Vec<Window> {
-        let which: &[Number] = if cfg.both { &[Number::Session, Number::Week] } else { &[cfg.number] };
+        let which: &[Number] = match self.period(cfg) {
+            QuotaPeriod::Session => &[Number::Session],
+            QuotaPeriod::Week => &[Number::Week],
+            QuotaPeriod::Auto if !cfg.both => &[cfg.number],
+            QuotaPeriod::Auto | QuotaPeriod::Both => &[Number::Session, Number::Week],
+        };
         let mut all: Vec<_> = which.iter().filter_map(|n| self.main(*n, now)).collect();
         all.dedup();
         all
@@ -393,6 +406,19 @@ mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
         Window { used, resets_at, length, ..Default::default() }
+    }
+    #[test]
+    fn antigravity_periods_are_independent_and_override_the_bar() {
+        let mut cfg = Ai::default();
+        let session = win(30.0, 0, 18000);
+        let week = win(60.0, 0, 7 * DAY);
+        let plan = Plan { maker: "Antigravity".into(), id: "antigravity:Gemini".into(), windows: vec![session.clone(), week.clone()], ..Default::default() };
+        for (period, expected) in [(QuotaPeriod::Session, vec![session]), (QuotaPeriod::Week, vec![week.clone()]), (QuotaPeriod::Both, plan.windows.clone())] {
+            cfg.antigravity_periods.insert(plan.id.clone(), period);
+            assert_eq!(plan.shown(&cfg, 0), expected);
+            let other = Plan { id: "antigravity:Claude".into(), ..plan.clone() };
+            assert_eq!(other.shown(&cfg, 0), std::slice::from_ref(&week));
+        }
     }
     #[test]
     fn ignores_nonfinite_custom_usage() {

@@ -818,6 +818,7 @@ On the bar = 바에 표시
 In the panel = 패널에 표시
 Hidden = 숨김
 Which limit = 표시할 한도
+Model group = 모델 그룹
 Accounts of one service together = 같은 서비스의 계정을 함께
 In short lines, for those who have many = 계정이 많을 때 짧은 줄로 표시합니다
 Session and week together = 세션과 주를 함께 표시

@@ -820,6 +820,7 @@ On the bar = На панелі
 In the panel = У панелі
 Hidden = Приховано
 Which limit = Який ліміт
+Model group = Група моделей
 Accounts of one service together = Облікові записи одного сервісу разом
 In short lines, for those who have many = Короткими рядками, якщо їх багато
 Session and week together = Сеанс і тиждень разом

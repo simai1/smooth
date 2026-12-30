@@ -76,6 +76,10 @@ choice!(
     Number { Fullest, Session, Week }
 );
 choice!(
+    /// Periods shown for one Antigravity model group. Auto follows the shared bar settings.
+    QuotaPeriod { Auto, Session, Week, Both }
+);
+choice!(
     /// What the numbers and rings of the AI limits stand for.
     Count { Left, Used }
 );
@@ -89,8 +93,24 @@ choice!(
 );
 choice!(
     /// Where an AI account is shown.
-    Showing { Bar, Panel, Hidden }
+    Showing { Bar, Panel, Hidden, BarOnly }
 );
+impl Showing {
+    pub fn on_bar(self) -> bool {
+        matches!(self, Self::Bar | Self::BarOnly)
+    }
+    pub fn in_panel(self) -> bool {
+        matches!(self, Self::Bar | Self::Panel)
+    }
+    pub fn places(bar: bool, panel: bool) -> Self {
+        match (bar, panel) {
+            (true, true) => Self::Bar,
+            (true, false) => Self::BarOnly,
+            (false, true) => Self::Panel,
+            (false, false) => Self::Hidden,
+        }
+    }
+}
 choice!(
     /// What the disk island tells: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
@@ -1062,6 +1082,7 @@ pub struct Ai {
     pub ask_claude: bool,
     pub ask_codex: bool,
     pub antigravity: bool,
+    pub antigravity_periods: BTreeMap<String, QuotaPeriod>,
     /// Read what Orca writes down.
     pub orca: bool,
     /// Files and https addresses with numbers of one's own.
@@ -1318,6 +1339,7 @@ impl Default for Ai {
             ask_claude: false,
             ask_codex: false,
             antigravity: true,
+            antigravity_periods: BTreeMap::new(),
             orca: false,
             sources: vec![],
             number: Number::Fullest,

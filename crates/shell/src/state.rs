@@ -116,6 +116,7 @@ pub enum Menu {
     Reset(Page),
     /// How much of the limits is on the bar.
     Limits,
+    AntigravityGroups,
     Stash(u64),
     /// Whoever sent a notification, or only flashed.
     Sender(String, bool),

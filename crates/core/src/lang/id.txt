@@ -818,6 +818,7 @@ On the bar = Di bilah
 In the panel = Di panel
 Hidden = Tersembunyi
 Which limit = Batas mana
+Model group = Grup model
 Accounts of one service together = Akun dari satu layanan digabung
 In short lines, for those who have many = Dalam baris pendek, bagi yang punya banyak
 Session and week together = Sesi dan minggu digabung

@@ -2,7 +2,7 @@
 use super::bar::*;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Count, Island, Showing, Units};
+use smooth_core::config::{Count, Island, Units};
 use smooth_core::date::{Date, DAY};
 use smooth_core::feeds::air_level;
 use smooth_core::i18n::{capital, pair, plural, span, tr, weekday, weekday_short};
@@ -383,7 +383,7 @@ pub fn window_name(w: &Window) -> String {
 }
 /// The accounts of the panel.
 fn plans(st: &State) -> impl Iterator<Item = &Plan> {
-    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Showing::Hidden).map(|x| x.0)
+    st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1.in_panel()).map(|x| x.0)
 }
 const GAP: f32 = 10.0;
 const HEAD: f32 = 30.0;
@@ -791,7 +791,20 @@ pub fn body(ui: &mut Ui, w: &What) {
 mod tests {
     use super::*;
     use crate::ui::tests::Easel;
+    use smooth_core::config::Showing;
     use smooth_core::feeds::{Day, Sky, Weather};
+
+    #[test]
+    fn antigravity_cards_are_independent_of_the_bar_and_codex() {
+        let mut st = example();
+        let plan = |id: &str, maker: &str| Plan { id: id.into(), maker: maker.into(), ..Default::default() };
+        st.accounts = vec![plan("codex", "Codex"), plan("antigravity:Gemini Models", "Antigravity"), plan("antigravity:Claude and GPT models", "Antigravity")];
+        for place in [Showing::Hidden, Showing::BarOnly] {
+            st.cfg.ai.accounts.insert(st.accounts[2].id.clone(), place);
+            assert_eq!(plans(&st).map(|p| p.id.as_str()).collect::<Vec<_>>(), ["codex", "antigravity:Gemini Models"]);
+            assert_eq!(groups(&st)[1].len(), 1);
+        }
+    }
 
     #[test]
     fn limits_fit_the_last_warning_and_scroll_only_at_the_screen_edge() {

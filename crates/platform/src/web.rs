@@ -40,7 +40,7 @@ fn status(code: u32) -> HRESULT {
 }
 
 /// What is longer than `limit` bytes is an error: a part of it could be taken for the whole. `so_far` hears how many there are.
-pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+pub fn fetch(url: &str, limit: usize, so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
     unsafe {
         let wide: Vec<u16> = url.encode_utf16().collect();
         // A length of 0 tells WinHTTP to look for a terminating NUL, which wide does not have.
@@ -64,6 +64,30 @@ pub fn fetch(url: &str, limit: usize, mut so_far: impl FnMut(usize)) -> Result<V
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
         let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
         WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
+        receive(&r, limit, so_far)
+    }
+}
+
+/// Keep the Desktop session header on loopback, even with a system proxy or a redirect.
+pub fn antigravity_quota(port: u16, token: &str) -> Result<String> {
+    if port == 0 || token.is_empty() || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+        return Err(E_INVALIDARG.into());
+    }
+    let path = w!("/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary");
+    let headers: Vec<u16> = format!("Content-Type: application/json\r\nConnect-Protocol-Version: 1\r\nX-Codeium-Csrf-Token: {token}\r\n").encode_utf16().collect();
+    unsafe {
+        let s = Handle::new(WinHttpOpen(w!("Smooth"), WINHTTP_ACCESS_TYPE_NO_PROXY, None, None, 0))?;
+        WinHttpSetTimeouts(s.0, 1000, 1000, 2000, 5000)?;
+        let c = Handle::new(WinHttpConnect(s.0, w!("127.0.0.1"), port, 0))?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, w!("POST"), path, None, None, std::ptr::null(), WINHTTP_OPEN_REQUEST_FLAGS(0)))?;
+        WinHttpSetOption(Some(r.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_REDIRECTS.to_ne_bytes()))?;
+        WinHttpSendRequest(r.0, Some(&headers), Some(b"{}".as_ptr().cast()), 2, 2, 0)?;
+        receive(&r, 256 << 10, |_| {}).map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+}
+
+fn receive(r: &Handle, limit: usize, mut so_far: impl FnMut(usize)) -> Result<Vec<u8>> {
+    unsafe {
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;

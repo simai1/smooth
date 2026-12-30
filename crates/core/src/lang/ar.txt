@@ -825,6 +825,7 @@ On the bar = على الشريط
 In the panel = في اللوحة
 Hidden = مخفي
 Which limit = الحد المعروض
+Model group = مجموعة النماذج
 Accounts of one service together = جمع حسابات الخدمة الواحدة
 In short lines, for those who have many = في أسطر قصيرة لمن لديه حسابات كثيرة
 Session and week together = الجلسة والأسبوع معًا

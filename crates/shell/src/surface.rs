@@ -468,6 +468,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    water: Vec<(Rect, f32, Color, Layer)>,
     marquee: Option<(Rect, String, Marquee)>,
     verse: Option<(Rect, String, Verse)>,
     sprites: HashMap<String, Live>,
@@ -504,6 +505,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            water: vec![],
             marquee: None,
             verse: None,
             sprites: HashMap::new(),
@@ -644,6 +646,25 @@ impl Page {
                 if let Some(f) = self.ring.take() {
                     self.drop_part(&f.visual);
                 }
+            }
+        }
+        while self.water.len() > self.out.water.len() {
+            if let Some((_, _, _, layer)) = self.water.pop() {
+                self.drop_part(&layer.visual);
+            }
+        }
+        for (i, &(r, left, color)) in self.out.water.iter().enumerate() {
+            let r = r.scale(k);
+            if self.water.get(i).is_some_and(|w| (w.0, w.1, w.2) == (r, left, color)) {
+                continue;
+            }
+            let layer = smooth_compose::parts::water(cx.gfx, r, left, color)?;
+            kids.InsertAtTop(&layer.visual)?;
+            if let Some(old) = self.water.get_mut(i) {
+                let old = std::mem::replace(old, (r, left, color, layer));
+                self.drop_part(&old.3.visual);
+            } else {
+                self.water.push((r, left, color, layer));
             }
         }
         match self.out.wave {

@@ -822,6 +822,7 @@ On the bar = Sur la barre
 In the panel = Dans le panneau
 Hidden = Masqué
 Which limit = Limite affichée
+Model group = Groupe de modèles
 Accounts of one service together = Comptes d’un même service ensemble
 In short lines, for those who have many = En lignes courtes, pour ceux qui en ont beaucoup
 Session and week together = Session et semaine ensemble

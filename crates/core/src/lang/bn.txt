@@ -818,6 +818,7 @@ On the bar = বারে
 In the panel = প্যানেলে
 Hidden = লুকানো
 Which limit = কোন লিমিট
+Model group = মডেল গ্রুপ
 Accounts of one service together = এক সার্ভিসের অ্যাকাউন্ট একসাথে
 In short lines, for those who have many = ছোট ছোট লাইনে, যাদের অনেকগুলো আছে তাদের জন্য
 Session and week together = সেশন ও সপ্তাহ একসাথে

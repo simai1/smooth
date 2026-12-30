@@ -819,6 +819,7 @@ On the bar = 任务栏
 In the panel = 面板
 Hidden = 隐藏
 Which limit = 显示哪项额度
+Model group = 模型组
 Accounts of one service together = 同一服务的账户放在一起
 In short lines, for those who have many = 以短行显示，适合账户较多的情况
 Session and week together = 同时显示会话和每周

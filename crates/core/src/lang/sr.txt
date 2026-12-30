@@ -822,6 +822,7 @@ On the bar = Na traci
 In the panel = Na tabli
 Hidden = Skriveno
 Which limit = Koje ograničenje
+Model group = Група модела
 Accounts of one service together = Nalozi iste usluge zajedno
 In short lines, for those who have many = U kratkim redovima, za one koji ih imaju mnogo
 Session and week together = Sesija i nedelja zajedno
