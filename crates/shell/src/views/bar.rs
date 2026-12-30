@@ -1255,25 +1255,24 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
-            ui.out.sprites.push(Sprite { key: key.clone(), r: icon, draw, badge, magnify: true });
-            if alert {
-                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
-            }
-            if let Some(p) = progress {
-                // The dot grows along a line below it, or next to it from the bottom up. It comes first, since each goes
-                // beneath the ones before.
+            let (bounds, draw) = if let Some(p) = progress {
                 let col = match p.pace {
-                    Pace::Going => c.accent,
+                    Pace::Going if c.dark => rgb(0x80e4c2),
+                    Pace::Going => rgb(0x008468),
                     Pace::Paused => c.warn,
                     Pace::Failed => c.bad,
                 };
-                let mut line = |key: String, w, col| {
-                    let from = if edge.upright() { icon.bottom() - w } else { icon.x };
-                    ui.out.sprites.push(Sprite { key, r: mark(r, edge, from, w), draw: Drawn::Dot(col), badge: None, magnify: false })
-                };
-                line(format!("dot:{key}"), (icon.w * p.percent as f32 / 100.0).max(4.0), col);
-                line(format!("line:{key}"), icon.w, c.faint.alpha(c.faint.a * 0.6));
-            } else if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
+                let size = (icon.w + 7.0).min(H - 8.0);
+                let (dx, dy) = edge.inward(2.0);
+                (icon.center(size, size).offset(dx, dy), Drawn::Progress(Box::new(draw), p.percent, col))
+            } else {
+                (icon, draw)
+            };
+            ui.out.sprites.push(Sprite { key: key.clone(), r: bounds, draw, badge, magnify: true });
+            if alert {
+                ui.p.fill(cell(r, edge, 36.0, 34.0), 11.0, c.warn.alpha(0.22));
+            }
+            if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
                 let lines = st.cfg.bar.marks == Marks::Lines;
                 window_marks(WindowMarks { slot: r, icon_w: icon.w, edge, pal: c, lines, on, alert, windows: &t.windows, opened: &st.opened, active: st.active, key: &key }, &mut ui.out.sprites);
             }
@@ -2228,6 +2227,29 @@ mod tests {
             assert!(out.iter().all(|s| s.r.x >= 0.0 && s.r.right() <= SLOT));
         }
     }
+    #[test]
+    fn download_ring_leaves_the_active_window_mark_visible() {
+        use super::*;
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = crate::ui::tests::state();
+        st.cfg.bar.icon_size = 26.0;
+        st.cfg.bar.badges = true;
+        st.cfg.bar.marks = Marks::Lines;
+        st.active = 7;
+        st.tasks = vec![smooth_core::tasks::Task { id: "browser".into(), windows: vec![7], pinned: true }];
+        let ctx = Ctx { apps: 1, ..crate::ui::tests::screen(1080.0) };
+        for edge in [Edge::Bottom, Edge::Top, Edge::Left, Edge::Right] {
+            st.cfg.bar.edge = edge;
+            for pace in [Pace::Going, Pace::Paused, Pace::Failed] {
+                st.progress.insert(7, smooth_platform::tray::Progress { percent: 62, pace });
+                let out = easel.draw(&st, ctx, edge.turn((200.0, H)), |ui| draw(ui, Island::Apps));
+                let ring = out.sprites.iter().find(|s| matches!(s.draw, Drawn::Progress(_, 62, _))).unwrap();
+                let mark = out.sprites.iter().find(|s| s.key == "dot:browser").unwrap();
+                assert!(ring.r.right() <= mark.r.x || mark.r.right() <= ring.r.x || ring.r.bottom() <= mark.r.y || mark.r.bottom() <= ring.r.y);
+            }
+        }
+    }
+
     #[test]
     fn active_mark_follows_the_window_when_focus_reorders_the_group() {
         use super::*;

@@ -200,6 +200,7 @@ const BADGE: Color = smooth_core::color::rgb(0xd92d3a);
 #[derive(Clone)]
 pub enum Drawn {
     Icon(Rc<Bitmap>, f32),
+    Progress(Box<Drawn>, u8, Color),
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
@@ -223,6 +224,7 @@ impl PartialEq for Drawn {
     fn eq(&self, o: &Self) -> bool {
         match (self, o) {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
+            (Drawn::Progress(a, x, c), Drawn::Progress(b, y, d)) => a == b && x == y && c == d,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
             (Drawn::TrayArrow(a, x), Drawn::TrayArrow(b, y)) => a == b && x == y,
@@ -611,6 +613,11 @@ pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
 pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
     match d {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
+        Drawn::Progress(icon, percent, color) => {
+            let size = r.w * 0.73;
+            draw_sprite(p, c, icon, r.center(size, size));
+            p.ring(r.cx(), r.cy(), r.w * 0.455, r.w * 0.068, *percent as f32 / 100.0, *color, c.text.alpha(0.20));
+        }
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::TrayArrow(way, color) => p.icon(*way, r, 12.0, *color),
