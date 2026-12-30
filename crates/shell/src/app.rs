@@ -40,6 +40,10 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
+fn executable(window: &wins::Win, name: &str) -> bool {
+    window.exe.rsplit(['\\', '/']).next().is_some_and(|exe| exe.eq_ignore_ascii_case(name))
+}
+
 /// Milliseconds until the computer is measured again; `None` when nobody would see it. `looks`: how often it was since somebody could see it.
 fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u64> {
     match () {
@@ -1111,7 +1115,20 @@ impl App {
                     _ => Audience::Nobody,
                 };
                 jobs::limits(&self.link, &self.st.cfg.ai, by);
-                self.after(Tick::Limits, if self.st.cfg.bar.zone(Island::Ai).is_some() { 60_000 } else { 600_000 });
+                let waiting = !matches!(by, Audience::Nobody)
+                    && self.st.cfg.ai.antigravity
+                    && !self.st.accounts.iter().any(|p| p.maker == "Antigravity")
+                    && self.st.wins.iter().any(|w| executable(w, "Antigravity.exe"));
+                self.after(
+                    Tick::Limits,
+                    if waiting {
+                        10_000
+                    } else if self.st.cfg.bar.zone(Island::Ai).is_some() {
+                        60_000
+                    } else {
+                        600_000
+                    },
+                );
             }
             Tick::Agents => {
                 Maker::ALL.into_iter().for_each(|by| self.look_at_agents(by));
@@ -2437,7 +2454,11 @@ impl App {
         // Older windows are at the back.
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
+        let desktop_started = st.cfg.ai.antigravity && list.iter().any(|w| !st.owner.contains_key(&w.hwnd) && executable(w, "Antigravity.exe"));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if desktop_started {
+            self.after(Tick::Limits, 1500);
+        }
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {

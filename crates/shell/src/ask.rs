@@ -71,6 +71,9 @@ static MEMORY: [Mutex<Memory>; 3] = [const { Mutex::new(Memory::NEW) }; 3];
 
 impl Memory {
     const NEW: Memory = Memory { at: None, outcome: Outcome::None, plans: vec![] };
+    fn retry_desktop(&self, now: i64, by: Audience) -> bool {
+        !matches!(by, Audience::Nobody) && self.plans.is_empty() && matches!(self.outcome, Outcome::Missing | Outcome::Silent | Outcome::Nothing) && self.at.is_none_or(|at| now - at >= 5)
+    }
     /// Whether to ask now. `seen`: how old the newest numbers are, whoever they come from.
     fn due(&self, now: i64, seen: Option<i64>, by: Audience) -> bool {
         let within = |time: i64| [self.at, seen].into_iter().flatten().any(|t| (0..time).contains(&(now - t)));
@@ -108,25 +111,30 @@ pub fn forget(who: Who) {
 }
 /// Ask if it is time to, which takes a moment. `true` if there is something new to tell.
 pub fn ask(who: Who, seen: Option<i64>, by: Audience) -> bool {
-    {
+    let desktop_only = {
         let mut m = MEMORY[who as usize].lock().unwrap();
         let now = util::now();
-        if !m.due(now, seen, by) {
+        let retry = who == Who::Antigravity && m.retry_desktop(now, by);
+        if !retry && !m.due(now, seen, by) {
             return false;
         }
         // Nobody else asks while this one waits for the answer.
         m.at = Some(now);
-    }
+        retry
+    };
     let answer = match who {
         Who::Claude => find_claude().and_then(|exe| claude(&exe, &util::data_dir(), PATIENCE)).map(Answer::from),
         Who::Codex => find_codex().ok_or(Outcome::Missing).and_then(|exe| codex(&exe, &util::data_dir(), PATIENCE)).map(Answer::from),
+        Who::Antigravity if desktop_only => antigravity_desktop(),
         Who::Antigravity => match antigravity_desktop() {
             Ok(Answer::Limits(plans)) => Ok(Answer::Limits(plans)),
             other => find_antigravity().map_or(other, |exe| antigravity(&exe, &util::data_dir(), PATIENCE)),
         },
     };
-    MEMORY[who as usize].lock().unwrap().heard(answer);
-    true
+    let mut m = MEMORY[who as usize].lock().unwrap();
+    let old = m.outcome;
+    m.heard(answer);
+    !desktop_only || old != m.outcome
 }
 
 /// Claude Code answers `/usage` by itself, and that costs nothing. Anything else in its place would be a question to the model, so these go to
@@ -297,6 +305,18 @@ mod tests {
     use super::*;
     /// PowerShell alone can take half a minute to start on a busy machine.
     const LONG: Duration = Duration::from_secs(180);
+
+    #[test]
+    fn desktop_can_appear_after_the_first_poll() {
+        let mut m = Memory { at: Some(100), outcome: Outcome::Missing, plans: vec![] };
+        assert!(!m.retry_desktop(101, Audience::Bar));
+        assert!(!m.retry_desktop(110, Audience::Nobody));
+        assert!(m.retry_desktop(110, Audience::Bar));
+        m.heard(Ok(Answer::Nothing));
+        assert!(m.retry_desktop(120, Audience::Panel));
+        m.heard(Ok(Answer::Limits(vec![Plan::default()])));
+        assert!(!m.retry_desktop(130, Audience::Bar));
+    }
 
     #[test]
     fn asks_only_when_it_is_worth_it() {
