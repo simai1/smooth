@@ -227,6 +227,7 @@ pub struct Overlay {
     feeler: SpriteVisual,
     /// One piece of glass from side to side, under the islands.
     band: Option<Glass>,
+    band_cover: std::rc::Weak<Bitmap>,
     /// A window fills this screen, up to the bar.
     pub filled: bool,
     /// The thin line where a hidden bar is, and its colour.
@@ -323,6 +324,7 @@ impl Overlay {
             _target: target,
             feeler,
             band: None,
+            band_cover: Default::default(),
             line: None,
             filled: false,
             bars,
@@ -518,6 +520,7 @@ impl Overlay {
     /// One strip of glass with everything on it, or a piece for each island.
     fn unite(&mut self, st: &State, motion: Motion, held: Option<Island>) -> Result<()> {
         let (whole, time) = (self.whole(st), motion.popover());
+        let changed = whole != self.band.as_ref().is_some_and(Glass::visible);
         if whole && self.band.is_none() {
             let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
             b.style(&self.style, &st.pal)?;
@@ -544,6 +547,12 @@ impl Overlay {
                 s.glass.bare(whole && flat, time)?;
             }
         }
+        // A live backdrop can retain the previous frame after the islands switch glass.
+        let cover = st.cover.as_ref().map(|(_, image, _)| Rc::downgrade(image)).unwrap_or_default();
+        if changed || (whole && !self.band_cover.ptr_eq(&cover)) {
+            self.freshen();
+        }
+        self.band_cover = cover;
         Ok(())
     }
 
@@ -1440,6 +1449,9 @@ impl Overlay {
     /// What was open is gone, but the blur of the islands may still be the one from before.
     fn freshen(&self) {
         if matches!(self.style.backdrop, Backdrop::Live) {
+            if let Some(band) = self.band.as_ref().filter(|b| b.visible()) {
+                let _ = band.freshen();
+            }
             for (_, s) in &self.bar {
                 let _ = s.glass.freshen();
             }

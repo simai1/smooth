@@ -647,9 +647,13 @@ impl Page {
     // Only the light leaves the island clip. Follow its horizontal motion, but
     // use the actual reserved strip in device pixels for the vertical extent.
     pub fn set_banded(&mut self, glass: &Glass, band: Option<Rect>, banded: bool) -> Result<()> {
-        let Some(bg) = &self.background else { return Ok(()) };
         let bounds = band.map(|r| (r.y, r.h, self.size.h));
         if self.band != bounds {
+            // Only the current glow will be resized for the new host.
+            if self.glow.is_some() {
+                self.finish_glow_fade()?;
+            }
+            let Some(bg) = &self.background else { return Ok(()) };
             if let Some((y, height, local)) = bounds {
                 if self.band.is_none() {
                     self.root.Children()?.Remove(bg)?;
@@ -683,6 +687,15 @@ impl Page {
         Ok(())
     }
 
+    fn finish_glow_fade(&mut self) -> Result<()> {
+        let Some(bg) = &self.background else { return Ok(()) };
+        if let Some(i) = self.gone.iter().position(|(host, _, _)| host == bg) {
+            bg.Children()?.Remove(&self.gone[i].1)?;
+            self.gone.swap_remove(i);
+        }
+        Ok(())
+    }
+
     fn ambilight(&mut self, cx: &Cx, area: (f32, f32)) -> Result<()> {
         use views::ambilight::{Glow, Style};
         let next = self.out.wave.and_then(|_| Style::for_music(cx.st, area)).zip(cx.st.cover.as_ref());
@@ -692,6 +705,7 @@ impl Page {
                 return Ok(());
             }
             let glow = Glow::new(cx.gfx, style, cover, *accent)?;
+            self.finish_glow_fade()?;
             self.background.as_ref().unwrap().Children()?.InsertAtBottom(&glow.visual)?;
             if animate {
                 fade(&glow.visual, Some(0.0), 1.0, Duration::from_millis(650), Duration::ZERO)?;
@@ -707,6 +721,7 @@ impl Page {
                 }
             }
         } else if let Some(old) = self.glow.take() {
+            self.finish_glow_fade()?;
             self.background.as_ref().unwrap().Children()?.Remove(&old.visual)?;
         }
         Ok(())
@@ -1471,6 +1486,38 @@ mod tests {
             page.set_banded(&glass, None, false)?;
             assert_eq!(bg.Parent()?, page.root);
             assert_eq!(bg.Scale()?.Y, 1.0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ambilight_drops_old_covers_when_switching_bands() -> Result<()> {
+        let easel = crate::ui::tests::Easel::new();
+        let st = crate::ui::tests::state();
+        let lens = Lens::new(&easel.gfx)?;
+        let cx = Cx { gfx: &easel.gfx, st: &st, motion: Motion::default(), ctx: crate::ui::tests::screen(1080.0), scale: 1.25, lens: &lens };
+        let glass = Glass::new(cx.gfx, (1920.0, 1080.0))?;
+        let mut page = Page::new(&cx, &glass)?;
+        let bg = cx.gfx.compositor.CreateContainerVisual()?;
+        page.root.Children()?.InsertAtBottom(&bg)?;
+        page.background = Some(bg.clone());
+        page.size = rect(0.0, 0.0, 228.0, 58.0);
+        page.out.wave = Some((page.size, Color::WHITE));
+        let band = rect(0.0, 1007.0, 1920.0, 73.0);
+        for banded in [true, false, true] {
+            for blue in [0, 120, 255] {
+                let mut st = crate::ui::tests::state();
+                st.track = Some(crate::state::tests::track("player", true));
+                let bgra = vec![blue, 0, 255, 255];
+                let cover = smooth_compose::Bitmap::new(1, 1, bgra.clone());
+                st.cover = Some((smooth_platform::image::Pixels { w: 1, h: 1, bgra }.into(), cover, None));
+                page.ambilight(&Cx { st: &st, ..cx }, (228.0, 58.0))?;
+                assert!(bg.Children()?.Count()? <= 2);
+            }
+            page.set_banded(&glass, banded.then_some(band), banded)?;
+            assert_eq!(bg.Children()?.Count()?, 1);
+            let light = &page.glow.as_ref().unwrap().visual;
+            assert_eq!(light.Offset()?.X + light.Size()?.X, if banded { 269.0 } else { 228.0 });
         }
         Ok(())
     }
