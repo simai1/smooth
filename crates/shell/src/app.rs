@@ -2202,12 +2202,12 @@ impl App {
     fn over_music(&self) -> Option<(isize, f32)> {
         let (win, slot @ Slot::Bar(Island::Pill), _) = self.hover? else { return None };
         let s = self.screens.iter().find(|s| s.input == win)?;
-        let f = s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
+        s.surface(slot).filter(|f| f.what == What::Island(Island::Pill))?;
         let what = self.st.pill(s.m.id);
         if s.edge.upright() {
             return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
+        None
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -2690,7 +2690,7 @@ impl App {
         let island = match &what {
             What::Widget(Island::Tray) => Island::Status,
             What::Widget(i) => *i,
-            What::Weather | What::Calendar | What::Quick(_) => Island::Status,
+            What::Home | What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,

@@ -13,7 +13,6 @@ use smooth_core::i18n::{comma, pair, plural, span, tr};
 use smooth_core::stash::StashKind;
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
-use smooth_platform::media::Cmd;
 use smooth_platform::stats::{Disk, Gpu};
 use smooth_platform::tray::Pace;
 
@@ -132,26 +131,17 @@ pub fn pill_height(st: &State, monitor: isize) -> f32 {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx) = (ui.st, ui.ctx);
     let (sh, upright) = (ui.p.shared(), st.cfg.bar.edge.upright());
-    if let Some(whole) = whole(st, i, ctx.monitor) {
+    if let Some(whole) = whole(i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), (a.w, a.h)), whole.1);
-        let toast = st.toast.as_ref().filter(|_| i == Island::Pill && st.pill(ctx.monitor) == Pill::Toast);
-        s.alt = toast.and_then(|t| super::note::about(st, &t.note, t.to == To::Flash)).unwrap_or(Act::Open(What::Menu(Menu::Bar)));
+        s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i, ctx.monitor);
-        s.take = match st.pill(ctx.monitor) {
-            Pill::Shot if i == Island::Pill => st.shot.map(|s| s.id),
-            Pill::Toast if i == Island::Pill => offered(st),
-            _ => None,
-        };
         s.tip = match i {
             // A number alone says neither which limit it is nor whether that much is used or left.
             Island::Ai => Some(s.detail.clone()).filter(|d| !d.is_empty()),
             // What was left out, and which number it is.
             i if i.meter() && (upright || st.cfg.bar.meters != Meters::Full) => Some(format!("{} · {}", s.label, s.detail)),
             Island::ScreenTime | Island::Github if upright => Some([s.label.as_str(), &s.detail].join(" · ").trim_end_matches(" · ").into()),
-            Island::Pill if st.pill(ctx.monitor) != Pill::Idle => None,
-            Island::Pill if st.cfg.pill.at_rest == AtRest::Dot => Some(s.label.clone()),
-            Island::Pill if upright => Some(s.detail.clone()),
             _ => None,
         };
     }
@@ -232,22 +222,10 @@ fn detail(st: &State, i: Island, monitor: isize) -> String {
 }
 
 /// Islands that are one big button: what they are called and what they open.
-fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
+fn whole(i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
-        Island::Pill => Some(match st.pill(monitor) {
-            Pill::Toast => super::note::whole(st.toast.as_ref()?),
-            Pill::Agents => match st.busy_agents()[..] {
-                [a] => (pair(&a.title, doing(a.phase)), Act::Agent(a.id.clone())),
-                [a, ..] if a.by != Maker::T3 => (a.by.name().into(), Act::Agent(a.id.clone())),
-                _ => ("T3 Code".into(), st.t3().map_or(Act::Toggle(What::Home), |a| Act::App(a.id.clone()))),
-            },
-            Pill::Hint => (st.hint.as_ref().map(|h| format!("{} {}", h.what, h.how).trim().into())?, Act::Toggle(What::Home)),
-            Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
-            Pill::Code => (pair(tr("Copy"), &st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(if st.cfg.pill.player { What::Player } else { What::Home })),
-            _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
-        }),
+        Island::Pill => None,
         Island::Memory => w("Memory"),
         Island::Cpu => w("Processor"),
         Island::Gpu => w("Graphics card"),
@@ -795,8 +773,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let clock = st.cfg.status.shows(Symbol::Clock) || date.is_empty() && f.x == 6.0;
             if clock || !date.is_empty() {
                 let long = st.long_date(day) + &st.second(day).map_or(String::new(), |d| format!(" · {}", d.full));
-                let (name, opens) = if st.cfg.status.calendar { ("Calendar", What::Calendar) } else { ("Home", What::Home) };
-                chunk(f, tr(name), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(opens), &mut |f| {
+                chunk(f, tr("Home"), format!("{long}{}{}", comma(), st.clock(minutes(st.now))), Some(smooth_core::i18n::capital(&long)), Act::Toggle(What::Home), &mut |f| {
                     let (time, like) = (st.bar_clock(st.now), st.bar_clock(20 * 3600));
                     if f.down {
                         return lines(f, if clock { &time } else { "" }, &date);
@@ -1324,10 +1301,6 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-/// How wide a key of the music is, and what is before the title.
-const KEY: f32 = 30.0;
-const COVER: f32 = 48.0;
-
 /// Draws `text` in `r`, scrolling it as a marquee when it is too wide to fit.
 fn scrolling(ui: &mut Ui, st: &State, text: &str, r: Rect, size: f32, weight: u16, col: Color) {
     let style = Ui::style(size, weight, col, Align::Left);
@@ -1372,10 +1345,10 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     }
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
-    says(f, st, ctx, st.pill(ctx.monitor), PILL_W);
+    says(f, st, st.pill(ctx.monitor), PILL_W);
 }
 /// Keeps the horizontal pill at a static width `wide`, scrolling long text as a marquee so neighbours never shift.
-fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
+fn says(f: &mut Flow, st: &State, what: Pill, wide: f32) {
     let c = f.c;
     match what {
         Pill::Idle => match (st.cfg.pill.at_rest, &st.weather) {
@@ -1467,48 +1440,14 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             });
             f.gap(10.0);
             let shown = (wide - 104.0).max(60.0);
-            let Some(keys) = st.keys.filter(|k| k.monitor == ctx.monitor && st.cfg.pill.keys) else {
-                if singing(st) {
-                    f.add(shown, |ui, r| sung(ui, st, t, r));
-                } else {
-                    f.add(shown, |ui, r| song(ui, st, t, r));
-                }
-                f.gap(14.0);
-                f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-                f.gap(16.0);
-                return;
-            };
-            // The keys take the place of the wave, and what else they need from the title. If too little is left of that, all of it.
-            let room = keys.width - COVER;
-            let left = room - 3.0 * KEY - 14.0;
-            let step = if left >= 84.0 {
-                f.add(left, |ui, r| song(ui, st, t, r));
-                f.gap(6.0);
-                KEY
+            if singing(st) {
+                f.add(shown, |ui, r| sung(ui, st, t, r));
             } else {
-                let step = ((room - 8.0) / 3.0).clamp(KEY, KEY + 10.0);
-                f.gap(((room - 8.0 - 3.0 * step) / 2.0).max(0.0));
-                step
-            };
-            let play = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-            let mut all = [(t.can_prev, g::PREV, tr("Previous"), Cmd::Prev), (true, play.0, play.1, Cmd::Toggle), (t.can_next, g::NEXT, tr("Next"), Cmd::Next)];
-            if st.rtl {
-                // A song runs from left to right in every language.
-                all.reverse();
+                f.add(shown, |ui, r| song(ui, st, t, r));
             }
-            for (can, glyph, label, cmd) in all {
-                f.add(step, |ui, r| {
-                    let r = r.center(30.0, 30.0);
-                    if can {
-                        ui.icon_button(r, glyph, label, Act::Media(cmd));
-                    } else {
-                        // It keeps its place, so that the others keep theirs.
-                        ui.p.icon(glyph, r, 15.0, c.faint);
-                        ui.spot(r, label, 0.0, Act::None).glow = None;
-                    }
-                });
-            }
-            f.x = keys.width;
+            f.gap(14.0);
+            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+            f.gap(16.0);
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
@@ -1537,19 +1476,11 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.gap(8.0);
             f.text(label, 12.5, 400, c.dim);
             f.gap(10.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
-                let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-                ui.icon_button(r, gl, l, Act::TimerPause);
-            });
             f.gap((wide - f.x).max(8.0));
         }
         Pill::Toast => {
-            let Some(t @ Toast { note: n, to, .. }) = &st.toast else { return };
-            let file = if let To::File(p) = to { Some(p) } else { None };
-            let extra = super::note::extra(f.sh, t);
-            let chrome = 16.0 + 32.0 + 13.0 + 8.0 + if file.is_some() { 30.0 } else { 0.0 } + extra.as_ref().map_or(0.0, |e| e.3 + 6.0) + 30.0 + 12.0;
-            let w = (wide - chrome).max(150.0);
+            let Some(t @ Toast { note: n, .. }) = &st.toast else { return };
+            let w = (wide - 16.0 - 32.0 - 13.0 - 12.0).max(150.0);
             f.gap(16.0);
             f.add(32.0, |ui, r| super::note::face(ui, t, r));
             f.gap(13.0);
@@ -1563,19 +1494,6 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                     scrolling(ui, st, title, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 }
                 scrolling(ui, st, sub, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
-            });
-            f.gap(8.0);
-            if let Some(p) = file {
-                f.add(30.0, |ui, r| {
-                    ui.icon_button(r.center(28.0, 28.0), g::FOLDER, tr("Show in folder"), Act::Reveal(p.clone()));
-                });
-            }
-            if let Some((label, name, act, w)) = extra {
-                f.add(w, |ui, r| ui.button(r.center(w, 28.0), None, &label, Kind::Normal, act).label = name.into());
-                f.gap(6.0);
-            }
-            f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
             });
             f.gap(12.0);
         }
@@ -1594,12 +1512,8 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 }
             });
             f.gap(11.0);
-            let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
             let w = (wide - SHOT_GAP - place.w - 11.0 - 20.0).max(100.0);
-            f.add(w, |ui, r| {
-                scrolling(ui, st, title, rect(r.x, 6.0, r.w, 18.0), 13.0, 600, c.text);
-                scrolling(ui, st, sub, rect(r.x, 23.0, r.w, 16.0), 11.5, 400, c.dim);
-            });
+            f.add(w, |ui, r| scrolling(ui, st, tr("Screenshot"), r, 13.0, 600, c.text));
             f.gap(20.0);
         }
         Pill::Code => {
@@ -1655,8 +1569,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             let min = (start - st.now + 59) / 60;
             let when = if min > 0 { tr("in {}").replace("{}", &format!("{min} {}", tr("min"))) } else { tr("now").to_string() };
             let when_w = f.wide(&when, 12.5, 400).ceil() + 1.0;
-            let join = st.call(start).map(|link| (link, f.wide(tr("Join"), 13.0, 600).ceil() + 24.0));
-            let tail = 8.0 + when_w + join.as_ref().map_or(18.0, |(_, w)| 10.0 + *w + 8.0);
+            let tail = 8.0 + when_w + 18.0;
             let w = (wide - 16.0 - 17.0 - 10.0 - tail).max(80.0);
             f.gap(16.0);
             f.icon(g::CALENDAR, 15.0, c.accent);
@@ -1664,15 +1577,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
             f.add(w, |ui, r| scrolling(ui, st, &title, r, 13.0, 600, c.text));
             f.gap(8.0);
             f.text(&when, 12.5, 400, c.dim);
-            if let Some((link, w)) = join {
-                f.gap(10.0);
-                f.add(w, |ui, r| {
-                    ui.button(r.center(w, 28.0), None, tr("Join"), Kind::Primary, Act::Join(link.clone()));
-                });
-                f.gap(8.0);
-            } else {
-                f.gap(18.0);
-            }
+            f.gap(18.0);
         }
     }
 }
@@ -2223,7 +2128,8 @@ mod tests {
             assert_eq!(size, (182.0, PILL_H));
             easel.draw(st, ctx, size, |ui| draw(ui, Island::Pill))
         };
-        assert!(paint(&st).marquee.is_empty());
+        let short = paint(&st);
+        assert!(short.spots.is_empty() && short.marquee.is_empty());
         let track = st.track.as_mut().unwrap();
         track.title = "An unusually long track title".into();
         track.artist = "An unusually long artist name".into();

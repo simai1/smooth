@@ -71,7 +71,7 @@ pub fn floats(st: &State, w: &What) -> bool {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Player | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => layout::widget_owner(w),
     }
@@ -1612,10 +1612,10 @@ mod tests {
         st.cfg.search.start_at = StartAt::Pill;
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
+            for what in [What::Start, What::Player, What::Clips, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
-            for what in [What::Quick(Quick::Main), What::Weather] {
+            for what in [What::Home, What::Quick(Quick::Main), What::Weather] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Status));
             }
             for i in [Island::Memory, Island::Cpu, Island::Gpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper] {
@@ -1642,7 +1642,7 @@ mod tests {
             let place = |all: &[(Island, Rect)], i: Island| all.iter().find(|p| p.0 == i).map(|p| p.1).unwrap();
             let free = arrange(&st, &sh, &mut ctx, None, None);
             assert!(st.pill_lies(0) && place(&free, Island::Pill).w > views::bar::PILL_H, "it has room");
-            for (what, i) in [(What::Home, Island::Pill), (What::Start, Island::Pill), (What::Quick(Quick::Main), Island::Status), (What::Weather, Island::Status)] {
+            for (what, i) in [(What::Home, Island::Status), (What::Start, Island::Pill), (What::Quick(Quick::Main), Island::Status), (What::Weather, Island::Status)] {
                 let open = Panel { what, monitor: 0, from: place(&free, i) };
                 let now = arrange(&st, &sh, &mut ctx, Some(&open), None);
                 let (a, b) = (place_of(&st, &sh, ctx, &Panel { from: layout::anchored(&open.what, open.from, &now), ..open.clone() }, None), place(&now, Island::Pill));
