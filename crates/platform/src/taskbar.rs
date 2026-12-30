@@ -45,6 +45,28 @@ pub fn main_bar() -> isize {
     explorer_bars().first().map_or(0, |h| h.0 as isize)
 }
 
+/// Explorer owns the icons while Smooth runs beside the Windows taskbar.
+/// Several tray buttons share an AutomationId, so only invoke a known overflow button.
+pub fn open_tray() -> Result<()> {
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Accessibility::*;
+    unsafe {
+        let automation: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        let bar = automation.ElementFromHandle(crate::util::hwnd(main_bar()))?;
+        let condition = automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &"SystemTrayIcon".into())?;
+        let icons = bar.FindAll(TreeScope_Descendants, &condition)?;
+        for i in 0..icons.Length()? {
+            let button = icons.GetElement(i)?;
+            let name = button.CurrentName()?.to_string().to_lowercase();
+            if matches!(name.as_str(), "show hidden icons" | "hide hidden icons" | "показать скрытые значки" | "отображать скрытые значки" | "скрыть скрытые значки")
+            {
+                return button.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)?.Invoke();
+            }
+        }
+    }
+    Err(E_FAIL.into())
+}
+
 // Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and may find
 // ours, or end in a message that no program can open this.
 const RUN: usize = 401;

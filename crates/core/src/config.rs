@@ -722,7 +722,7 @@ impl Bar {
     }
     /// Whether there is something for the island of the tray.
     pub fn has_tray(&self) -> bool {
-        self.tray_arrow || !self.tray_pins.is_empty()
+        !self.tray_pins.is_empty()
     }
     /// What is pinned needs an island. It starts next to the clock, wherever that is.
     pub fn place_tray(&mut self) {
@@ -1205,7 +1205,7 @@ impl Default for Bar {
             tray_order: vec![],
             by_tray: vec![],
             tray_hidden: vec![],
-            tray_arrow: false,
+            tray_arrow: true,
         }
     }
 }

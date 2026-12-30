@@ -203,15 +203,20 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    TrayArrow(char, Color),
     /// The mark of Start.
     Mark,
     /// The same as four plain squares.
     Squares,
 }
 impl Drawn {
-    /// Whether it is the sign of Start, which turns while that is open.
-    pub fn turns(&self) -> bool {
-        matches!(self, Drawn::Mark | Drawn::Squares)
+    /// Rotation in degrees while the associated panel is open.
+    pub fn turn_angle(&self) -> Option<f32> {
+        match self {
+            Drawn::Mark | Drawn::Squares => Some(90.0),
+            Drawn::TrayArrow(..) => Some(180.0),
+            _ => None,
+        }
     }
 }
 impl PartialEq for Drawn {
@@ -220,6 +225,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::TrayArrow(a, x), Drawn::TrayArrow(b, y)) => a == b && x == y,
             (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
             _ => false,
         }
@@ -603,6 +609,7 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::TrayArrow(way, color) => p.icon(*way, r, 12.0, *color),
         // Four drops around a point, or four squares; the same in every language.
         Drawn::Mark | Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

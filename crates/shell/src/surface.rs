@@ -813,7 +813,7 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw.turns() { (0.5, 0.5) } else { edge.anchor() };
+                        let ground = if s.draw.turn_angle().is_some() { (0.5, 0.5) } else { edge.anchor() };
                         l.visual.SetCenterPoint(Vector3 { X: r.w * ground.0, Y: r.h * ground.1, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
@@ -904,13 +904,13 @@ impl Page {
         }
         Ok(())
     }
-    /// The mark lies on its side while Start is open.
+    /// Turn the Start mark or tray arrow as its panel opens and closes.
     pub fn turn(&mut self, cx: &Cx, on: bool) -> Result<()> {
         if std::mem::replace(&mut self.turned, on) == on {
             return Ok(());
         }
-        match self.sprites.values().find(|l| l.sprite.draw.turns()).and_then(|l| l.pic.as_ref()) {
-            Some((_, l)) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { 90.0 } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
+        match self.sprites.values().find_map(|l| Some((l.sprite.draw.turn_angle()?, l.pic.as_ref()?))) {
+            Some((angle, (_, l))) => go(&l.visual, h!("RotationAngleInDegrees"), None, if on { angle } else { 0.0 }, cx.motion.panel(), Duration::ZERO),
             None => Ok(()),
         }
     }

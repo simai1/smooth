@@ -135,6 +135,12 @@ impl App {
                 self.close(false);
                 taskbar::open_start();
             }
+            Act::Toggle(What::Widget(Island::Tray)) if self.st.explorer_tray => {
+                self.close(false);
+                util::thread("tray-arrow", || {
+                    let _ = taskbar::open_tray();
+                });
+            }
             Act::Toggle(w) => {
                 if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)

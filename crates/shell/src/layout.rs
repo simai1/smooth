@@ -147,8 +147,8 @@ pub fn room(st: &State, ctx: Ctx) -> f32 {
 pub fn widget_owner(what: &What) -> Option<Island> {
     match what {
         What::Weather | What::Calendar => Some(Island::Status),
-        // More apps belongs to the overflow button. Keep the app icons available.
-        What::Widget(i) if *i != Island::Apps => Some(*i),
+        // Overflow panels stay anchored to their buttons, not the entire island.
+        What::Widget(i) if !matches!(i, Island::Apps | Island::Tray) => Some(*i),
         _ => None,
     }
 }
@@ -354,6 +354,7 @@ mod tests {
     fn tray_only_takes_space_for_visible_pins() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.tray_arrow = false;
         let original = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
@@ -387,7 +388,13 @@ mod tests {
         assert!(!others.contains(&0) && others.contains(&1) && others.contains(&29));
         st.cfg.bar.tray_pins.clear();
         assert_eq!(bar::other_tray(&st, ctx).len(), 30);
-        assert!(bar::size(&st, &sh, ctx, Island::Tray).0 > 0.0);
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Tray).0, 0.0);
+        let status = bar::size(&st, &sh, ctx, Island::Status);
+        let out = crate::ui::tests::Easel::new().draw(&st, ctx, status, |ui| bar::draw(ui, Island::Status));
+        let arrow = out.spots.iter().find(|s| matches!(s.act, crate::state::Act::Toggle(What::Widget(Island::Tray)))).unwrap();
+        assert!(out.sprites.iter().any(|s| s.draw.turn_angle() == Some(180.0) && s.r.center_point() == arrow.r.center_point()));
+        assert!(matches!(arrow.alt, crate::state::Act::Open(What::Quick(crate::state::Quick::Tray))));
+        assert!(crate::overlay::floats(&st, &What::Widget(Island::Tray)));
         for i in 1..=30 {
             st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
         }

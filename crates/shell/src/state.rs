@@ -718,6 +718,7 @@ pub struct State {
     pub keys: Option<Keys>,
     /// How bright the panel is in percent, if Windows tells.
     pub bright: Option<u8>,
+    pub explorer_tray: bool,
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
 
@@ -921,6 +922,7 @@ impl State {
             hint: None,
             keys: None,
             bright: None,
+            explorer_tray: false,
             tray: vec![],
             tray_drag: None,
             weather: None,

@@ -2271,6 +2271,7 @@ impl App {
         self.take_keys();
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
+        self.st.explorer_tray = !on || !g.replace_taskbar;
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -2687,6 +2688,7 @@ impl App {
             None => self.here(),
         });
         let island = match &what {
+            What::Widget(Island::Tray) => Island::Status,
             What::Widget(i) => *i,
             What::Weather | What::Calendar | What::Quick(_) => Island::Status,
             What::Start if floats(&self.st, &what) => Island::Apps,

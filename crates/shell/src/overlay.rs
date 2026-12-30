@@ -65,7 +65,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 }
 /// Whether a panel that could grow out of an island opens beside the bar instead. Start can do so on its own.
 pub fn floats(st: &State, w: &What) -> bool {
-    panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
+    *w == What::Widget(Island::Tray) || panel_owner(w).is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -664,9 +664,6 @@ impl Overlay {
                                 self.bars.Children()?.InsertAtTop(&c.visual)?;
                             }
                         }
-                        if *i == Island::Apps {
-                            s.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == What::Start))?;
-                        }
                         painted
                     };
                     note(update());
@@ -703,6 +700,14 @@ impl Overlay {
                     }
                 }
             }
+        }
+        for (island, surface) in &mut self.bar {
+            let target = match island {
+                Island::Apps => What::Start,
+                Island::Status => What::Widget(Island::Tray),
+                _ => continue,
+            };
+            note(surface.page.turn(&cx, panel.as_ref().is_some_and(|p| p.what == target)));
         }
         if shut {
             self.freshen();

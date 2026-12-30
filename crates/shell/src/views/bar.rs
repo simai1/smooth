@@ -597,26 +597,11 @@ fn cell(slot: Rect, edge: Edge, long: f32, deep: f32) -> Rect {
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let ((pins, visible), arrow) = (pinned_tray(st, ctx), st.cfg.bar.tray_arrow);
-    let others = !other_tray(st, ctx).is_empty();
-    if pins.is_empty() && !others {
+    if pins.is_empty() {
         return;
     }
     let edge = edge(st);
     f.gap(5.0);
-    if others {
-        f.add(28.0, |ui, r| {
-            let q = cell(r, edge, 28.0, 32.0);
-            // To where they open.
-            let way = match edge {
-                Edge::Bottom => g::UP,
-                Edge::Top => g::DOWN,
-                Edge::Left => g::RIGHT,
-                Edge::Right => g::LEFT,
-            };
-            ui.p.icon(way, q, 11.0, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray))).alt = Act::Open(What::Quick(Quick::Tray));
-        });
-    }
     for &i in &pins[..visible] {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
@@ -713,6 +698,22 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
+            if st.cfg.bar.tray_arrow && (st.explorer_tray || !other_tray(st, ctx).is_empty()) {
+                f.add(28.0, |ui, r| {
+                    let edge = edge(st);
+                    let q = cell(r, edge, 28.0, 32.0);
+                    let way = match edge {
+                        Edge::Bottom => g::UP,
+                        Edge::Top => g::DOWN,
+                        Edge::Left => g::RIGHT,
+                        Edge::Right => g::LEFT,
+                    };
+                    ui.out.sprites.push(Sprite { key: "tray-arrow".into(), r: q.center(20.0, 20.0), draw: Drawn::TrayArrow(way, ui.c.text), badge: None, magnify: false });
+                    let spot = ui.spot(q, tr("In the background"), 11.0, Act::Toggle(What::Widget(Island::Tray)));
+                    spot.alt = Act::Open(What::Quick(Quick::Tray));
+                    spot.tip = Some(spot.label.clone());
+                });
+            }
             let chunk = |f: &mut Flow, label: &str, detail: String, tip: Option<String>, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
                 let from = f.x;
                 // The clickable area goes under what is drawn, so reserve it first.
