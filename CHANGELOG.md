@@ -3,6 +3,23 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.3
+
+### New
+
+- Start opens in the centre of the screen with just your pinned apps. Search still finds other apps.
+- Click the clock to open Home with the music player and the full month. The compact music bar scrolls long titles and glows with the colours of the album cover.
+- The two-line clock shows the temperature over an animated sky with drifting fog, lightning and twinkling stars.
+- Pinned tray icons and Show desktop share the status bar. Click the arrow to see background apps.
+- Telegram gently bounces when a message arrives. Apps that report download progress to Windows show a ring around their icon.
+- Smooth reads limits from Antigravity Desktop. Choose which model groups to show and see session and weekly limits together on the bar.
+
+### Fixed
+
+- Window indicators stay in opening order and highlight the focused window.
+- Smooth retries when Antigravity Desktop opens after the bar starts.
+- Album colours clear when switching panel modes. Hovering keeps the music and weather backgrounds inside the shared bar.
+
 ## 0.7.2
 
 ### New
