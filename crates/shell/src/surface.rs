@@ -468,6 +468,7 @@ pub struct Page {
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
+    glow: Option<views::ambilight::Glow>,
     background: Option<ContainerVisual>,
     band: Option<(f32, f32, f32)>,
     water: Vec<(Rect, f32, Color, Layer)>,
@@ -508,6 +509,7 @@ impl Page {
             focus: None,
             caret: None,
             wave: None,
+            glow: None,
             background: None,
             band: None,
             water: vec![],
@@ -610,7 +612,7 @@ impl Page {
             out = ui.done();
         })?;
         self.out = out;
-        if self.background.is_none() && self.out.sky.is_some() {
+        if self.background.is_none() && (self.out.sky.is_some() || self.out.wave.is_some()) {
             let background = cx.gfx.compositor.CreateContainerVisual()?;
             self.root.Children()?.InsertAtBottom(&background)?;
             self.background = Some(background);
@@ -673,6 +675,38 @@ impl Page {
         if let Some((r, _, sky)) = &mut self.sky {
             sky.set_banded(*r, banded)?;
         }
+        if let Some(glow) = &mut self.glow {
+            glow.set_banded(banded, band.map(|strip| (glass.target().rect, strip)))?;
+        }
+        Ok(())
+    }
+
+    fn ambilight(&mut self, cx: &Cx, area: (f32, f32)) -> Result<()> {
+        use views::ambilight::{Glow, Style};
+        let next = self.out.wave.and_then(|_| Style::for_music(cx.st, area)).zip(cx.st.cover.as_ref());
+        let animate = cx.st.moves() && !cx.st.saving();
+        if let Some((style, (_, cover, accent))) = next {
+            if self.glow.as_ref().is_some_and(|g| g.matches(style, cover)) {
+                return Ok(());
+            }
+            let glow = Glow::new(cx.gfx, style, cover, *accent)?;
+            self.background.as_ref().unwrap().Children()?.InsertAtBottom(&glow.visual)?;
+            if animate {
+                fade(&glow.visual, Some(0.0), 1.0, Duration::from_millis(650), Duration::ZERO)?;
+            }
+            if let Some(old) = self.glow.replace(glow) {
+                let host = self.background.as_ref().unwrap();
+                if animate {
+                    let time = Duration::from_millis(650);
+                    fade(&old.visual, None, 0.0, time, Duration::ZERO)?;
+                    self.gone.push((host.clone(), old.visual.cast()?, Instant::now() + time));
+                } else {
+                    host.Children()?.Remove(&old.visual)?;
+                }
+            }
+        } else if let Some(old) = self.glow.take() {
+            self.background.as_ref().unwrap().Children()?.Remove(&old.visual)?;
+        }
         Ok(())
     }
 
@@ -725,6 +759,7 @@ impl Page {
                 self.water.push((r, left, color, layer));
             }
         }
+        self.ambilight(cx, area)?;
         match self.out.wave {
             Some((r, c)) => {
                 let r = px(r, k);
