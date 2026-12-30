@@ -61,7 +61,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + always, width - margin * 2.0 - others - titles);
         ctx.apps = fit_apps(n, bar::SLOT, least, room);
-        if ctx.apps >= n.min(4) && room >= least {
+        // The title budget above already reserves the labels for all windows.
+        let wanted = if titles > 0.0 { n } else { n.min(4) };
+        if ctx.apps >= wanted && room >= least {
             break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first. What only is to be
@@ -558,10 +560,12 @@ mod tests {
         for i in [Island::Cpu, Island::Ai, Island::Wallpaper] {
             let (mut ctx, mut st) = screen(1920.0, 1080.0);
             st.cfg.bar.order = vec![Island::Apps, Island::Pill, i, Island::Status];
+            // Just too narrow for the button at rest, even with the compact pill.
             let row = islands(&st, &sh, &mut ctx, None);
-            // Just too narrow for the button at rest.
             let margin = st.cfg.bar.distance;
+            let wide = crate::views::home::width(ctx);
             ctx.w = row.last().unwrap().1.right() - row[0].1.x + 2.0 * margin - 1.0;
+            ctx.w -= wide - crate::views::home::width(ctx);
             assert!(no_room(&st, &sh, ctx).contains(&i));
             let size = crate::views::widgets::size(&st, ctx, &What::Widget(i));
             let open = islands(&st, &sh, &mut ctx, Some((i, size)));

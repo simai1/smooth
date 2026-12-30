@@ -27,8 +27,6 @@ pub const BIN: &str = "shell:RecycleBinFolder";
 const SHOT_H: f32 = 34.0;
 const SHOT_GAP: f32 = 6.0;
 pub const SHOT_ROUND: f32 = 10.0;
-/// Static width of the horizontal pill (~1.5x wider text field so it stays fixed across states).
-const PILL_W: f32 = 320.0;
 pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
 
 /// Lays things out along the bar: from left to right, or `down`. Without a painter it only measures.
@@ -1362,7 +1360,7 @@ fn sung(ui: &mut Ui, st: &State, t: &smooth_platform::media::Track, r: Rect) {
     ui.center(&below, rect(r.x, 24.0, r.w, 15.0), 11.0, 400, ui.c.dim);
 }
 fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
-    says(f, st, ctx, st.pill(ctx.monitor), PILL_W);
+    says(f, st, ctx, st.pill(ctx.monitor), super::home::width(ctx));
 }
 /// Keeps the horizontal pill at a static width `wide`, scrolling long text as a marquee so neighbours never shift.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
@@ -2172,7 +2170,8 @@ mod tests {
         let long = "A very long message that definitely overflows the wider static pill field and should scroll as a marquee";
         st.cfg.pill.words = long.into();
         let long_w = size(&st, &gfx, ctx, Island::Pill).0;
-        assert_eq!((short_w, long_w), (PILL_W, PILL_W));
+        let open = crate::views::home::size(&st, ctx).0;
+        assert_eq!((short_w, long_w), (open, open));
         let out = easel.draw(&st, ctx, (long_w, PILL_H), |ui| draw(ui, Island::Pill));
         assert_eq!(out.marquee.as_ref().map(|m| m.1.as_str()), Some(long));
     }

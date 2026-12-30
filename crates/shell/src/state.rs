@@ -943,7 +943,7 @@ impl State {
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),
-            month: false,
+            month: true,
             drafts: Default::default(),
             field: None,
             results: vec![],
