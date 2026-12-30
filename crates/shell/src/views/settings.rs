@@ -743,8 +743,11 @@ fn islands(l: &mut List) {
     for i in Island::ALL.iter().copied() {
         let now = cfg.bar.zone(i);
         let places = [(tr("Off"), None), (ends[0], Some(Zone::Left)), (tr("Middle"), Some(Zone::Middle)), (ends[1], Some(Zone::Right))];
-        // The tray is there as soon as something is pinned to it.
-        let places = places.iter().filter(|p| p.1.is_some() || !i.fixed() && i != Island::Tray);
+        // Pinned tray icons move with the status bar.
+        if i == Island::Tray {
+            continue;
+        }
+        let places = places.iter().filter(|p| p.1.is_some() || !i.fixed());
         let places: Vec<_> = places
             .map(|(name, z)| {
                 (*name, now == *z, {
@@ -753,13 +756,8 @@ fn islands(l: &mut List) {
                 })
             })
             .collect();
-        match i {
-            Island::Tray if !cfg.bar.has_tray() => {}
-            _ => {
-                let sub = l.room(i);
-                l.pick(island_name(i), sub, &places)
-            }
-        }
+        let sub = l.room(i);
+        l.pick(island_name(i), sub, &places);
         if i == Island::Disk && now.is_some() {
             l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             // Known since the island measures them.

@@ -355,6 +355,7 @@ mod tests {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.bar.tray_arrow = false;
+        let base = bar::size(&st, &sh, ctx, Island::Status).0;
         let original = islands(&st, &sh, &mut ctx, None);
         st.cfg.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
@@ -363,15 +364,16 @@ mod tests {
         icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
         st.tray.push(icon);
         let shown = islands(&st, &sh, &mut ctx, None);
-        assert!(shown.iter().any(|(i, r)| *i == Island::Tray && r.w > 0.0));
+        assert!(shown.iter().all(|(i, _)| *i != Island::Tray));
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Status).0, base + 32.0);
         st.tray[0].hidden = true;
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
         st.tray[0].hidden = false;
         assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
         // A program can give the same number to all of its icons, one window each: one pin shows them all.
-        let one = bar::size(&st, &sh, ctx, Island::Tray).0;
+        let one = bar::size(&st, &sh, ctx, Island::Status).0;
         st.tray.push(st.tray[0].clone());
-        assert!(bar::size(&st, &sh, ctx, Island::Tray).0 > one);
+        assert!(bar::size(&st, &sh, ctx, Island::Status).0 > one);
         st.tray.pop();
         for i in 2..=30 {
             let mut other = st.tray[0].clone();
@@ -379,22 +381,25 @@ mod tests {
             st.cfg.bar.toggle_tray_pin(&other.pin_key);
             st.tray.push(other);
         }
-        let width = bar::size(&st, &sh, ctx, Island::Tray).0;
+        let width = bar::size(&st, &sh, ctx, Island::Status).0 - base;
         assert!(width > 42.0 && width <= ctx.w * 0.2);
         // The arrow has the rest: what has no room and what is not pinned, but nothing that is hidden.
         st.cfg.bar.tray_arrow = true;
         st.cfg.bar.toggle_tray_pin("app:chat:2");
         let others = bar::other_tray(&st, ctx);
         assert!(!others.contains(&0) && others.contains(&1) && others.contains(&29));
-        st.cfg.bar.tray_pins.clear();
-        assert_eq!(bar::other_tray(&st, ctx).len(), 30);
         assert_eq!(bar::size(&st, &sh, ctx, Island::Tray).0, 0.0);
         let status = bar::size(&st, &sh, ctx, Island::Status);
         let out = crate::ui::tests::Easel::new().draw(&st, ctx, status, |ui| bar::draw(ui, Island::Status));
         let arrow = out.spots.iter().find(|s| matches!(s.act, crate::state::Act::Toggle(What::Widget(Island::Tray)))).unwrap();
+        let pins: Vec<_> = out.spots.iter().filter(|s| s.drag.is_some()).collect();
+        assert!(pins.iter().all(|s| s.r.right() <= arrow.r.x));
+        assert_eq!(pins.last().unwrap().r.right(), arrow.r.x);
         assert!(out.sprites.iter().any(|s| s.draw.turn_angle() == Some(180.0) && s.r.center_point() == arrow.r.center_point()));
         assert!(matches!(arrow.alt, crate::state::Act::Open(What::Quick(crate::state::Quick::Tray))));
         assert!(crate::overlay::floats(&st, &What::Widget(Island::Tray)));
+        st.cfg.bar.tray_pins.clear();
+        assert_eq!(bar::other_tray(&st, ctx).len(), 30);
         for i in 1..=30 {
             st.cfg.bar.toggle_tray_hidden(&format!("app:chat:{i}"));
         }
