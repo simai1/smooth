@@ -447,6 +447,7 @@ pub enum Poke {
     Up,
     /// So many units high.
     Hop(f32),
+    Message,
     Dip,
 }
 /// How far a hop goes when something opens, and when it only comes to the front.
@@ -1005,6 +1006,7 @@ impl Page {
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
             Poke::Hop(high) => play::hop(&v, up(high), cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
+            Poke::Message => play::hop(&v, up(5.5), cx.motion.hop().mul_f32(640.0 / 520.0)),
             Poke::Dip => play::dip(&v, up(-7.0), cx.motion.bounce()),
         }
     }

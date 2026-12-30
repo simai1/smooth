@@ -367,6 +367,7 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
+    telegram_hop: Option<Instant>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     /// How often in a row not everything could be painted.
@@ -544,6 +545,7 @@ impl App {
             sings: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
+            telegram_hop: None,
             failed: 0,
             unpainted: 0,
             told: None,
@@ -1362,7 +1364,11 @@ impl App {
             if h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
+                    if self.st.wins.iter().any(|w| w.hwnd == h && executable(w, "Telegram.exe")) {
+                        self.telegram_message(&id, h);
+                    } else {
+                        self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
+                    }
                     self.flashes(&id);
                 }
             }
@@ -1503,6 +1509,16 @@ impl App {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
     }
+    fn telegram_message(&mut self, id: &str, hwnd: isize) {
+        // A single message can arrive through the toast, tray and window flash.
+        if self.st.owner.get(&self.st.active).is_some_and(|active| active == id) || self.telegram_hop.is_some_and(|t| t.elapsed() < Duration::from_millis(700)) || !self.st.cfg.bar.hop {
+            return;
+        }
+        self.telegram_hop = Some(Instant::now());
+        let key = if hwnd == 0 { id.to_owned() } else { self.st.icon_of(id, hwnd) };
+        self.poke(&key, Poke::Message);
+    }
+
     /// The icon hops until the app has a new window, or it takes too long.
     pub fn starts(&mut self, id: &str) {
         let had = self.open_windows(id);
@@ -3060,6 +3076,15 @@ impl App {
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
+        let sender = self.st.sender(&n);
+        let telegram = n.app.eq_ignore_ascii_case("Telegram Desktop") || n.app.eq_ignore_ascii_case("Telegram");
+        if let Some(w) = self.st.wins.iter().find(|w| executable(w, "Telegram.exe") && (telegram || self.st.owner.get(&w.hwnd) == Some(&sender))) {
+            if let Some(id) = self.st.owner.get(&w.hwnd).cloned() {
+                self.telegram_message(&id, w.hwnd);
+            }
+        } else if telegram {
+            self.telegram_message(&sender, 0);
+        }
         // Agents are told about by `agents`, which knows the thread. OpenCode has more to say than it writes down.
         if [Maker::T3, Maker::Copilot].iter().any(|m| self.st.cfg.alerts.of(*m) != Agents::Off && self.st.app_by(*m).is_some_and(|a| a.id == self.st.sender(&n))) {
             return;
@@ -3107,7 +3132,11 @@ impl App {
         if id.is_empty() || self.st.owner.get(&self.st.active) == Some(&id) {
             return;
         }
-        self.poke(&id, Poke::Hop(LEAP));
+        if let Some(w) = self.st.wins.iter().find(|w| self.st.owner.get(&w.hwnd) == Some(&id) && executable(w, "Telegram.exe")) {
+            self.telegram_message(&id, w.hwnd);
+        } else {
+            self.poke(&id, Poke::Hop(LEAP));
+        }
         self.flashes(&id);
         self.st.blinking.insert(id, i);
         self.dirty |= topic::APPS;
