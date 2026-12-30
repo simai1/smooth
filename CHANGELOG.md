@@ -3,6 +3,15 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### New
+
+- Apps with multiple open windows show separate indicators under their icon on the bar.
+- AI limits can now read Antigravity usage directly via `agy usage --json`.
+- The horizontal pill keeps a static, wider width across states and scrolls overflowing text as a marquee.
+- Self-updates now check releases from `simai1/smooth`.
+
 ## 0.7.1
 
 ### Fixed
