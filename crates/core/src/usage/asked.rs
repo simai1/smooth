@@ -94,6 +94,40 @@ pub fn codex_report(answer: &Value, seen: i64) -> Report {
     report("codex", "Codex", windows.into_iter().flatten().collect(), seen)
 }
 
+/// The answer of `agy usage --json`, one plan per group of models.
+pub fn antigravity_report(text: &str, seen: i64) -> Vec<Plan> {
+    let parsed = serde_json::from_str::<Value>(text).ok().or_else(|| {
+        let start = text.find('{')?;
+        serde_json::from_str::<Value>(&text[start..]).ok()
+    });
+    let Some(v) = parsed else { return vec![] };
+    let Some(groups) = v.pointer("/command/data/groups").or_else(|| v.get("groups")).and_then(Value::as_array) else { return vec![] };
+    groups
+        .iter()
+        .filter_map(|group| {
+            let name = group.get("name")?.as_str().filter(|n| !n.is_empty())?;
+            let window = |b: &Value| {
+                let length = match b.get("window").and_then(Value::as_str) {
+                    Some("5h") => 5 * 3600,
+                    Some("weekly") => 7 * DAY,
+                    Some("monthly") => MONTH,
+                    _ => 0,
+                };
+                let used = num(b, &["remaining_fraction"])
+                    .map(|r| 100.0 - r * 100.0)
+                    .or_else(|| num(b, &["used_fraction"]).map(|u| u * 100.0))
+                    .or_else(|| num(b, &["used_percent", "usedPercent", "used_percentage"]))?
+                    .clamp(0.0, 100.0) as f32;
+                let resets_at = b.get("reset_time").or_else(|| b.get("resets_at")).or_else(|| b.get("resetsAt")).and_then(moment).unwrap_or(0);
+                Some(Window { used, resets_at, length, ..Default::default() })
+            };
+            let mut windows: Vec<_> = group.get("buckets")?.as_array()?.iter().filter_map(window).collect();
+            windows.sort_by_key(|w| w.length);
+            (!windows.is_empty()).then(|| Plan { id: format!("antigravity:{name}"), name: name.into(), maker: "Antigravity".into(), windows, seen, ..Default::default() })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::merge;
@@ -175,5 +209,21 @@ mod tests {
         assert_eq!(of(r#"{"unit":"usd","used":"12.50","limit":"unlimited","remainingPercent":100}"#), Report::Nothing);
         let Report::Limits(p) = of(r#"{"used":"1","limit":"0"}"#) else { panic!() };
         assert_eq!(p.windows[0].used, 100.0, "none at all is none left");
+    }
+    #[test]
+    fn reads_what_antigravity_reports() {
+        let json = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.25,"reset_time":"1970-01-02T00:00:00Z"},{"window":"5h","remaining_fraction":0.75}]},
+            {"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":1},{"window":"5h"}]},
+            {"name":"empty","buckets":[]}
+        ]}}}"#;
+        let plans = antigravity_report(json, 9);
+        assert_eq!(
+            plans.iter().map(|p| (p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen)).collect::<Vec<_>>(),
+            [("antigravity:Gemini Models", "Gemini Models", "Antigravity", 9), ("antigravity:Claude and GPT models", "Claude and GPT models", "Antigravity", 9)]
+        );
+        assert_eq!((&plans[0].windows[..], &plans[1].windows[..]), (&[win(25.0, 0, 18000), win(75.0, DAY, 7 * DAY)][..], &[win(0.0, 0, 7 * DAY)][..]));
+        assert!(antigravity_report("", 0).is_empty());
+        assert!(antigravity_report(r#"{"status":"ERROR"}"#, 0).is_empty());
     }
 }

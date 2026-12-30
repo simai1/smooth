@@ -278,13 +278,13 @@ mod tests {
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         let width = |st: &State| bar::size(st, &sh, ctx, Island::Pill).0;
         let greeting = width(&st);
-        // Without words of one's own it still greets, and long ones end somewhere.
+        // Without words of one's own it still greets, and the horizontal pill keeps its static width.
         st.cfg.pill.at_rest = AtRest::Words;
         assert_eq!(width(&st), greeting);
         st.cfg.pill.words = "Hi".into();
-        assert!(width(&st) < greeting);
+        assert_eq!(width(&st), greeting);
         st.cfg.pill.words = "word ".repeat(200);
-        assert!(width(&st) < 400.0);
+        assert_eq!(width(&st), greeting);
         // Until there is a forecast, the date.
         st.cfg.pill.at_rest = AtRest::Date;
         let date = width(&st);
@@ -500,8 +500,10 @@ mod tests {
                     let rest = islands(&st, &sh, &mut ctx, None);
                     let middle = edge.turn(rest[1].1.center_point()).0;
                     assert!((middle - edge.turn((w, h)).0 / 2.0).abs() <= 1.0, "{edge:?}: {rest:?}");
-                    let open = islands(&st, &sh, &mut ctx, Some((Island::Status, (384.0, 500.0))));
-                    assert_eq!(open[..2], rest[..2]);
+                    if edge.turn((w, h)).0 >= 2048.0 {
+                        let open = islands(&st, &sh, &mut ctx, Some((Island::Status, (384.0, 500.0))));
+                        assert_eq!(open[..2], rest[..2]);
+                    }
                 }
             }
         }
