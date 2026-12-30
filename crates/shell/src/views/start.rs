@@ -128,7 +128,8 @@ fn rest(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 /// Where it is in the middle of the screen. The field stays where it is when typing turns Start into search.
 pub fn middle(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
-    let (m, top) = (crate::layout::middle(ctx, s), crate::layout::middle(ctx, rest(st, ctx)).y);
+    let m = crate::layout::middle(ctx, s);
+    let top = ((ctx.h - rest(st, ctx).1) / 2.0).round();
     rect(m.x, top.min(ctx.h - s.1 - 12.0).max(12.0), s.0, s.1)
 }
 
@@ -507,9 +508,9 @@ mod tests {
 
     #[test]
     fn start_in_the_middle_keeps_its_field_in_place_and_off_the_bar() {
-        let mut cfg = Config::default();
-        cfg.search.start_at = StartAt::Middle;
-        let mut st = state(cfg);
+        let mut st = state(Config::default());
+        assert_eq!(st.cfg.search.start_at, StartAt::Middle);
+        assert!(st.cfg.search.pinned && !st.cfg.search.all_apps && !st.cfg.search.recent);
         st.taskbar_pins = (0..20).map(|i| i.to_string()).collect();
         for size in [StartSize::Small, StartSize::Normal, StartSize::Large] {
             st.cfg.search.start_size = size;
@@ -517,6 +518,7 @@ mod tests {
                 let ctx = Ctx { apps: 0, monitor: 0, w, h };
                 st.drafts.clear();
                 let start = middle(&st, ctx, super::size(&st, ctx));
+                assert!((start.cx() - w / 2.0).abs() <= 0.5 && (start.cy() - h / 2.0).abs() <= 0.5);
                 st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("notes"));
                 let search = middle(&st, ctx, super::size(&st, ctx));
                 assert!(start.x >= 0.0 && start.right() <= w && start.bottom() <= h - 60.0, "{start:?} on {w}x{h}");
@@ -528,6 +530,7 @@ mod tests {
     #[test]
     fn a_letter_leads_to_where_its_apps_are() {
         let mut st = state(Config::default());
+        st.cfg.search.all_apps = true;
         st.apps = ["Alpha", "Beta", "Bravo", "Calc", "Delta", "Echo", "Fax", "Golf"].map(|n| smooth_platform::apps::App { id: n.into(), name: n.into(), ..Default::default() }).into();
         let top = pins_height(&st, usize::MAX) + HEADING;
         assert_eq!(letters(&st).iter().find(|l| l.0 == 'G'), Some(&('G', top + TILE)));
