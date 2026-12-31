@@ -1108,7 +1108,16 @@ impl App {
                 if open || self.st.cfg.bar.zone(Island::Quattro).is_some() {
                     crate::quattro::request(&self.link, &mut self.st.quattro, crate::quattro::Command::Read);
                 }
-                self.after(Tick::Quattro, if open { 1000 } else { 10000 });
+                self.after(
+                    Tick::Quattro,
+                    if !open {
+                        10000
+                    } else if self.st.quattro.pinging() {
+                        350
+                    } else {
+                        1000
+                    },
+                );
             }
             Tick::Github => {
                 if !self.st.cfg.feeds.github.is_empty() {
@@ -2890,7 +2899,7 @@ impl App {
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::Quattro) => {
                 crate::quattro::request(&self.link, &mut self.st.quattro, crate::quattro::Command::Favorites);
-                self.later(Tick::Quattro, 1000);
+                self.later(Tick::Quattro, 350);
             }
             What::Widget(Island::ScreenTime) => {
                 self.st.screen_day = 0;

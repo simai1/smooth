@@ -315,12 +315,21 @@ fn quattro(ui: &mut Ui, mut a: Rect) {
         23.0,
         if d.connected.is_some() { Act::Quattro(Command::Power(!on)) } else { open() },
     );
-    let nav = a.cut_top(40.0);
+    let mut nav = a.cut_top(40.0);
+    if q.pinging() {
+        ui.right("Замер…", nav.cut_right(80.0), 11.5, 400, c.dim);
+    } else if !d.servers.is_empty() {
+        ui.icon_button(nav.cut_right(28.0).center(28.0, 28.0), g::REFRESH, "Проверить пинг", Act::Quattro(Command::Favorites));
+    }
     ui.text(&format!("Избранное  ·  {}", d.servers.len()), nav, 13.0, 600, c.text);
     let mut rows = a.cut_top(4.0 * SERVER_ROW);
     if d.servers.is_empty() {
-        ui.center("Откройте «Избранное» в Quattro", rows.cut_top(70.0), 13.0, 400, c.dim);
-        ui.button(rows.cut_top(34.0), Some(g::REFRESH), "Обновить", Kind::Normal, Act::Quattro(Command::Favorites));
+        if q.pinging() {
+            ui.center("Загрузка избранного…", rows, 13.0, 400, c.dim);
+        } else {
+            ui.center("Откройте «Избранное» в Quattro", rows.cut_top(70.0), 13.0, 400, c.dim);
+            ui.button(rows.cut_top(34.0), Some(g::REFRESH), "Обновить", Kind::Normal, Act::Quattro(Command::Favorites));
+        }
     } else {
         ui.out.body = Some((rows, d.servers.len() as f32 * SERVER_ROW));
     }
@@ -355,6 +364,8 @@ fn quattro_servers(ui: &mut Ui, mut rows: Rect) {
         }
         if let Some(ms) = server.ping {
             ui.right(&format!("{ms} мс"), r.cut_right(53.0), 11.5, 400, if ms < 80 { c.good } else { c.warn });
+        } else {
+            ui.right(if q.pinging() { "…" } else { "—" }, r.cut_right(53.0), 11.5, 400, c.dim);
         }
         r.cut_right(4.0);
         if !proto.is_empty() {
@@ -999,6 +1010,7 @@ mod tests {
         st.quattro.data.servers = (1..=13).map(|i| Server { name: i.to_string(), ping: Some(50 - i) }).collect();
         let first = render(&st);
         assert!(first.spots.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(false)))));
+        assert!(first.spots.iter().any(|s| matches!(s.act, Act::Quattro(Command::Favorites))));
         let (area, total) = first.body.unwrap();
         assert_eq!((area.h, total), (4.0 * SERVER_ROW, 13.0 * SERVER_ROW));
         let list = |st: &State| easel.draw(st, ctx, (area.w, total), |ui| body(ui, &view)).spots;

@@ -67,6 +67,7 @@ pub struct Snapshot {
 pub struct Widget {
     pub data: Snapshot,
     pub sort: bool,
+    ping_started: Option<Instant>,
     pub busy: bool,
     pub changing: bool,
     pub pending: Option<Command>,
@@ -74,6 +75,10 @@ pub struct Widget {
 }
 
 impl Widget {
+    pub fn pinging(&self) -> bool {
+        self.ping_started.is_some()
+    }
+
     // Hidden Flutter windows can keep reporting the last painted timestamp.
     pub fn update(&mut self, mut data: Snapshot, now: Instant) -> bool {
         if let (Some(true), Some(seconds)) = (data.connected, data.elapsed) {
@@ -86,7 +91,13 @@ impl Widget {
         } else {
             self.timer = None;
         }
-        let changed = self.data != data;
+        let finished = self
+            .ping_started
+            .is_some_and(|start| now.duration_since(start) >= Duration::from_secs(4) || data.error.is_some() || !data.servers.is_empty() && data.servers.iter().all(|s| s.ping.is_some()));
+        if finished {
+            self.ping_started = None;
+        }
+        let changed = finished || self.data != data;
         self.data = data;
         changed
     }
@@ -131,7 +142,7 @@ fn parse(names: &[&str]) -> Snapshot {
         if !rows || pair[0].is_empty() || pair[0].starts_with("Автовыбор") || pair[0].starts_with("Auto") {
             continue;
         }
-        let ping = pair[1].strip_suffix(" мс").or_else(|| pair[1].strip_suffix(" ms")).and_then(|n| n.trim().parse::<u32>().ok());
+        let ping = pair[1].strip_suffix("мс").or_else(|| pair[1].strip_suffix("ms")).and_then(|n| n.trim().parse::<u32>().ok());
         if ping.is_some()
             || (pair[1].is_empty() && (pair[0].contains('|') || pair[0].contains('⭐') || pair[0].contains("LTE")))
             || matches!(pair[1], "—" | "--" | "Timeout" | "Таймаут" | "Проверить пинг" | "Check ping")
@@ -169,6 +180,21 @@ fn favorites_active() -> bool {
         .is_some_and(|p| p["flutter.lastSelectedServerFolderId"] == "__favorites__")
 }
 
+// Only the toolbar above the search box checks the whole tab. The status
+// panel exposes another identically named button for the active tunnel.
+fn ping_button<'a>(names: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut ping = None;
+    for (i, name) in names.enumerate() {
+        match name {
+            "Проверить пинг" | "Check ping" => ping = Some(i),
+            "Поиск" | "Search" => return ping,
+            "Quattro VPN" => break,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn perform(cmd: &Command) -> Result<Snapshot> {
     let mut all = controls()?;
     if matches!(cmd, Command::Favorites) && !favorites_active() {
@@ -179,6 +205,18 @@ fn perform(cmd: &Command) -> Result<Snapshot> {
         }
     }
     let mut data = read(&all);
+    if matches!(cmd, Command::Favorites) {
+        if favorites_active() {
+            let button = ping_button(all.iter().map(|c| c.name.as_str()));
+            if button.is_some_and(|i| invoke(&all[i]).is_ok()) {
+                // Flutter updates its accessibility tree asynchronously.
+                std::thread::sleep(Duration::from_millis(250));
+                return Ok(read(&controls()?));
+            }
+            data.error = Some("Пинг недоступен");
+        }
+        return Ok(data);
+    }
     let target = match cmd {
         Command::Power(on) if data.connected == Some(!on) => all.iter().find(|c| power(&c.name) == Some(!on)),
         Command::Select(name) if data.current != *name && data.servers.iter().filter(|s| s.name == *name).count() == 1 => all.iter().take_while(|c| c.name != "Quattro VPN").find(|c| c.name == *name),
@@ -218,6 +256,12 @@ pub fn request(link: &Link, widget: &mut Widget, cmd: Command) {
         }
         return;
     }
+    if matches!(cmd, Command::Favorites) {
+        widget.ping_started = Some(Instant::now());
+        for server in &mut widget.data.servers {
+            server.ping = None;
+        }
+    }
     widget.busy = true;
     widget.changing = matches!(cmd, Command::Power(_) | Command::Select(_));
     let link = link.clone();
@@ -230,6 +274,50 @@ pub fn request(link: &Link, widget: &mut Widget, cmd: Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "runs the native ping check on Quattro Desktop's Favorites tab"]
+    fn quattro_favorites_ping() {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+        let before = perform(&Command::Read).unwrap();
+        assert!(favorites_active());
+        let mut data = perform(&Command::Favorites).unwrap();
+        assert!(data.error.is_none());
+        for _ in 0..10 {
+            if !data.servers.is_empty() && data.servers.iter().all(|s| s.ping.is_some()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(400));
+            data = perform(&Command::Read).unwrap();
+        }
+        assert_eq!((data.connected, &data.current), (before.connected, &before.current));
+        let answered = data.servers.iter().filter(|s| s.ping.is_some()).count();
+        println!("Replies: {answered}/{}", data.servers.len());
+        assert!(answered > 0);
+    }
+
+    #[test]
+    fn quattro_ping_toolbar() {
+        assert_eq!(ping_button(["Проверить пинг", "Поиск", "Проверить пинг"].into_iter()), Some(0));
+        assert_eq!(ping_button(["Favorites", "Check ping", "Search"].into_iter()), Some(1));
+        assert_eq!(ping_button(["Поиск", "Quattro VPN", "Проверить пинг"].into_iter()), None);
+        assert_eq!(ping_button(["Check ping"].into_iter()), None);
+    }
+
+    #[test]
+    fn quattro_ping_timeout() {
+        let now = Instant::now();
+        let mut widget = Widget { ping_started: Some(now), ..Default::default() };
+        let mut data = Snapshot { servers: vec![Server::default()], ..Default::default() };
+        widget.update(data.clone(), now);
+        assert!(widget.pinging());
+        assert!(widget.update(data.clone(), now + Duration::from_secs(4)));
+        assert!(!widget.pinging());
+        widget.ping_started = Some(now);
+        data.servers[0].ping = Some(30);
+        assert!(widget.update(data, now));
+        assert!(!widget.pinging());
+    }
+
     #[test]
     #[ignore = "requires Quattro Desktop on the servers page"]
     fn quattro_desktop() {
