@@ -2889,7 +2889,6 @@ impl App {
             What::Widget(Island::Wallpaper) => jobs::wallpapers(&self.link),
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),
             What::Widget(Island::Quattro) => {
-                self.st.quattro.page = 0;
                 crate::quattro::request(&self.link, &mut self.st.quattro, crate::quattro::Command::Favorites);
                 self.later(Tick::Quattro, 1000);
             }

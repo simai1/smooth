@@ -257,18 +257,22 @@ pub fn quattro_icon(ui: &mut Ui, mut r: Rect) {
     ui.center(code, r, 11.0, 600, ui.c.text);
 }
 
+const SERVER_ROW: f32 = 44.0;
+
+fn quattro_color(ui: &Ui) -> smooth_core::color::Color {
+    match (ui.st.quattro.data.connected, ui.c.dark) {
+        (Some(true), true) => smooth_core::color::rgb(0x69e4b7),
+        (Some(true), false) => ui.c.good,
+        _ => ui.c.dim,
+    }
+}
+
 fn quattro(ui: &mut Ui, mut a: Rect) {
     use crate::quattro::{Command, EXE};
     let (q, c) = (&ui.st.quattro, ui.c);
     let d = &q.data;
     let on = d.connected == Some(true);
-    let mint = if on && c.dark {
-        smooth_core::color::rgb(0x69e4b7)
-    } else if on {
-        c.good
-    } else {
-        c.dim
-    };
+    let mint = quattro_color(ui);
     let open = || Act::Url(EXE.into());
     let mut head = a.cut_top(28.0);
     quattro_logo(ui, head.cut_left(28.0).center(25.0, 25.0));
@@ -311,26 +315,32 @@ fn quattro(ui: &mut Ui, mut a: Rect) {
         23.0,
         if d.connected.is_some() { Act::Quattro(Command::Power(!on)) } else { open() },
     );
+    let nav = a.cut_top(40.0);
+    ui.text(&format!("Избранное  ·  {}", d.servers.len()), nav, 13.0, 600, c.text);
+    let mut rows = a.cut_top(4.0 * SERVER_ROW);
+    if d.servers.is_empty() {
+        ui.center("Откройте «Избранное» в Quattro", rows.cut_top(70.0), 13.0, 400, c.dim);
+        ui.button(rows.cut_top(34.0), Some(g::REFRESH), "Обновить", Kind::Normal, Act::Quattro(Command::Favorites));
+    } else {
+        ui.out.body = Some((rows, d.servers.len() as f32 * SERVER_ROW));
+    }
+    a.cut_top(6.0);
+    let right = a.cut_right(104.0);
+    ui.button(a, None, if q.sort { "По задержке" } else { "Порядок Quattro" }, Kind::Normal, Act::Quattro(Command::Sort));
+    ui.button(right.inset(3.0, 0.0), Some(g::LINK), "Quattro", Kind::Normal, open());
+}
+
+fn quattro_servers(ui: &mut Ui, mut rows: Rect) {
+    use crate::quattro::Command;
+    let (q, c) = (&ui.st.quattro, ui.c);
+    let d = &q.data;
+    let mint = quattro_color(ui);
     let mut servers: Vec<_> = d.servers.iter().collect();
     if q.sort {
         servers.sort_by_key(|s| s.ping.unwrap_or(u32::MAX));
     }
-    let pages = servers.len().div_ceil(4).max(1);
-    let page = q.page.min(pages - 1);
-    let mut nav = a.cut_top(40.0);
-    ui.text(&format!("Избранное  ·  {}", servers.len()), nav, 13.0, 600, c.text);
-    if pages > 1 {
-        ui.icon_button(nav.cut_right(28.0).center(28.0, 28.0), g::RIGHT, "Дальше", Act::Quattro(Command::Page((page + 1) % pages)));
-        ui.right(&format!("{} / {}", page + 1, pages), nav.cut_right(36.0), 11.5, 400, c.dim);
-        ui.icon_button(nav.cut_right(28.0).center(28.0, 28.0), g::LEFT, "Назад", Act::Quattro(Command::Page((page + pages - 1) % pages)));
-    }
-    let mut rows = a.cut_top(176.0);
-    if servers.is_empty() {
-        ui.center("Откройте «Избранное» в Quattro", rows.cut_top(70.0), 13.0, 400, c.dim);
-        ui.button(rows.cut_top(34.0), Some(g::REFRESH), "Обновить", Kind::Normal, Act::Quattro(Command::Favorites));
-    }
-    for server in servers.iter().skip(4 * page).take(4) {
-        let row = rows.cut_top(44.0);
+    for server in servers {
+        let row = rows.cut_top(SERVER_ROW);
         let selected = server.name == d.current;
         if selected {
             ui.plate(row, 12.0, mint.alpha(0.12));
@@ -355,10 +365,6 @@ fn quattro(ui: &mut Ui, mut a: Rect) {
         }
         ui.spot(row, &server.name, 12.0, Act::Quattro(Command::Select(server.name.clone()))).tip = Some(server.name.clone());
     }
-    a.cut_top(6.0);
-    let right = a.cut_right(104.0);
-    ui.button(a, None, if q.sort { "По задержке" } else { "Порядок Quattro" }, Kind::Normal, Act::Quattro(Command::Sort));
-    ui.button(right.inset(3.0, 0.0), Some(g::LINK), "Quattro", Kind::Normal, open());
 }
 
 /// The apps there was no room for on the bar.
@@ -934,6 +940,9 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
 pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
+    if *w == What::Widget(Island::Quattro) {
+        return quattro_servers(ui, a);
+    }
     if *w == What::Widget(Island::Ai) {
         if st.cfg.ai.grouped {
             for g in groups(st) {
@@ -985,19 +994,22 @@ mod tests {
         let mut st = example();
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let view = What::Widget(Island::Quattro);
-        let render = |st: &State| easel.draw(st, ctx, size(st, ctx, &view), |ui| draw(ui, &view)).spots;
+        let render = |st: &State| easel.draw(st, ctx, size(st, ctx, &view), |ui| draw(ui, &view));
         st.quattro.data.connected = Some(true);
-        st.quattro.data.servers = (1..=5).map(|i| Server { name: i.to_string(), ping: Some(50 - i) }).collect();
+        st.quattro.data.servers = (1..=13).map(|i| Server { name: i.to_string(), ping: Some(50 - i) }).collect();
         let first = render(&st);
-        assert!(first.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(false)))));
-        assert!(first.iter().any(|s| matches!(s.act, Act::Quattro(Command::Page(1)))));
-        assert_eq!(first.iter().filter(|s| matches!(s.act, Act::Quattro(Command::Select(_)))).count(), 4);
+        assert!(first.spots.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(false)))));
+        let (area, total) = first.body.unwrap();
+        assert_eq!((area.h, total), (4.0 * SERVER_ROW, 13.0 * SERVER_ROW));
+        let list = |st: &State| easel.draw(st, ctx, (area.w, total), |ui| body(ui, &view)).spots;
+        let items = list(&st);
+        assert_eq!(items.len(), 13);
+        assert_eq!(items.last().unwrap().r.bottom(), total);
         st.quattro.data.connected = Some(false);
-        st.quattro.page = 1;
         st.quattro.sort = true;
         let last = render(&st);
-        assert!(last.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(true)))));
-        assert!(last.iter().any(|s| matches!(&s.act, Act::Quattro(Command::Select(name)) if name == "1")));
+        assert!(last.spots.iter().any(|s| matches!(s.act, Act::Quattro(Command::Power(true)))));
+        assert!(matches!(&list(&st)[0].act, Act::Quattro(Command::Select(name)) if name=="13"));
     }
 
     #[test]

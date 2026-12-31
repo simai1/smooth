@@ -67,7 +67,6 @@ pub struct Snapshot {
 pub struct Widget {
     pub data: Snapshot,
     pub sort: bool,
-    pub page: usize,
     pub busy: bool,
     pub changing: bool,
     pub pending: Option<Command>,
@@ -99,7 +98,6 @@ pub enum Command {
     Power(bool),
     Select(String),
     Sort,
-    Page(usize),
 }
 
 fn power(name: &str) -> Option<bool> {
@@ -207,17 +205,9 @@ fn perform(cmd: &Command) -> Result<Snapshot> {
 }
 
 pub fn request(link: &Link, widget: &mut Widget, cmd: Command) {
-    match cmd {
-        Command::Sort => {
-            widget.sort = !widget.sort;
-            widget.page = 0;
-            return;
-        }
-        Command::Page(page) => {
-            widget.page = page;
-            return;
-        }
-        _ => {}
+    if matches!(cmd, Command::Sort) {
+        widget.sort = !widget.sort;
+        return;
     }
     if widget.changing {
         return;
