@@ -1367,6 +1367,11 @@ impl State {
     pub fn between_songs(&self, next: Option<&os::media::Track>, open: bool) -> bool {
         let Some(now) = &self.track else { return false };
         let Some(next) = next else { return true };
+        // Some players publish the next title before its artwork or playback
+        // state. Keep the source of the cover wave through that brief gap.
+        if !open && self.cfg.look.album_colour && now.app == next.app && now.cover.is_some() && (next.cover.is_none() || !next.playing && next.title != now.title) {
+            return true;
+        }
         !open && now.playing && !next.playing && now.app == next.app && (self.next_event().is_some() || !self.busy_agents().is_empty())
     }
     /// How long the pill shows what has become of the music, if that is news.
@@ -1739,6 +1744,22 @@ pub mod tests {
         st.own = vec![OwnEvent { title: "Dentist".into(), start: st.now + 600 }];
         assert!(st.between_songs(Some(&paused), false));
         assert!(!st.between_songs(Some(&paused), true) && !st.between_songs(Some(&other), false));
+    }
+    #[test]
+    fn wait_for_the_new_tracks_cover_and_playback_state() {
+        let mut st = crate::ui::tests::state();
+        let mut song = track("player", true);
+        song.cover = Some(os::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+        st.track = Some(song.clone());
+        let mut next = track("player", true);
+        next.title = "Next track".into();
+        assert!(st.between_songs(Some(&next), false));
+        assert!(!st.between_songs(Some(&next), true));
+        next.cover = song.cover;
+        next.playing = false;
+        assert!(st.between_songs(Some(&next), false));
+        next.playing = true;
+        assert!(!st.between_songs(Some(&next), false));
     }
     #[test]
     fn a_new_song_is_shown_for_a_moment_if_that_is_wanted() {

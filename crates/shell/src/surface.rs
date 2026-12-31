@@ -650,10 +650,6 @@ impl Page {
     pub fn set_banded(&mut self, glass: &Glass, band: Option<Rect>, banded: bool) -> Result<()> {
         let bounds = band.map(|r| (r.y, r.h, self.size.h));
         if self.band != bounds {
-            // Only the current glow will be resized for the new host.
-            if self.glow.is_some() {
-                self.finish_glow_fade()?;
-            }
             let Some(bg) = &self.background else { return Ok(()) };
             if let Some((y, height, local)) = bounds {
                 if self.band.is_none() {
@@ -690,15 +686,6 @@ impl Page {
         Ok(())
     }
 
-    fn finish_glow_fade(&mut self) -> Result<()> {
-        let Some(bg) = &self.background else { return Ok(()) };
-        if let Some(i) = self.gone.iter().position(|(host, _, _)| host == bg) {
-            bg.Children()?.Remove(&self.gone[i].1)?;
-            self.gone.swap_remove(i);
-        }
-        Ok(())
-    }
-
     fn ambilight(&mut self, cx: &Cx, area: (f32, f32)) -> Result<()> {
         use views::ambilight::{Glow, Style};
         let next = self.out.wave.and_then(|_| Style::for_music(cx.st, area)).zip(cx.st.cover.as_ref());
@@ -707,24 +694,15 @@ impl Page {
             if self.glow.as_ref().is_some_and(|g| g.matches(style, cover)) {
                 return Ok(());
             }
-            let glow = Glow::new(cx.gfx, style, cover, *accent)?;
-            self.finish_glow_fade()?;
+            let glow = Glow::new(cx.gfx, style, cover, *accent, self.glow.as_ref())?;
             self.background.as_ref().unwrap().Children()?.InsertAtBottom(&glow.visual)?;
-            if animate {
+            if animate && self.glow.is_none() {
                 fade(&glow.visual, Some(0.0), 1.0, Duration::from_millis(650), Duration::ZERO)?;
             }
             if let Some(old) = self.glow.replace(glow) {
-                let host = self.background.as_ref().unwrap();
-                if animate {
-                    let time = Duration::from_millis(650);
-                    fade(&old.visual, None, 0.0, time, Duration::ZERO)?;
-                    self.gone.push((host.clone(), old.visual.cast()?, Instant::now() + time));
-                } else {
-                    host.Children()?.Remove(&old.visual)?;
-                }
+                self.background.as_ref().unwrap().Children()?.Remove(&old.visual)?;
             }
         } else if let Some(old) = self.glow.take() {
-            self.finish_glow_fade()?;
             self.background.as_ref().unwrap().Children()?.Remove(&old.visual)?;
         }
         Ok(())
@@ -1311,7 +1289,8 @@ impl Page {
             }
             now < *t
         });
-        self.gone.iter().map(|g| g.2).min()
+        let wave = self.glow.as_mut().and_then(|glow| glow.tick(now).ok().flatten());
+        self.gone.iter().map(|g| g.2).chain(wave).min()
     }
 }
 
@@ -1470,6 +1449,37 @@ fn hover_neighbors(a: Rect, r: Rect) -> bool {
 mod tests {
     use super::*;
     #[test]
+    fn music_track_changes_keep_the_surface_and_start_a_cover_wave() -> Result<()> {
+        let easel = crate::ui::tests::Easel::new();
+        let mut st = crate::ui::tests::state();
+        let lens = Lens::new(&easel.gfx)?;
+        let style = GlassStyle::new(&easel.gfx, smooth_compose::Backdrop::Solid, 1.25, (0.0, 0.0), (0.0, 1.0))?;
+        let what = What::Island(smooth_core::config::Island::Pill);
+        let r = rect(8.0, 1026.0, 182.0, 46.0);
+        let mut surface: Option<Surface> = None;
+        for (i, banded) in [false, false, true, true, false, false].into_iter().enumerate() {
+            let mut track = crate::state::tests::track("player", true);
+            track.title = format!("Track {i}");
+            let bgra = vec![i as u8 * 40, 0, 255, 255];
+            let art = std::sync::Arc::new(smooth_platform::image::Pixels { w: 1, h: 1, bgra: bgra.clone() });
+            track.cover = Some(art.clone());
+            st.track = Some(track);
+            st.cover = Some((art, smooth_compose::Bitmap::new(1, 1, bgra), Some(Color::WHITE)));
+            let cx = Cx { gfx: &easel.gfx, st: &st, motion: Motion::default(), ctx: crate::ui::tests::screen(1080.0), scale: 1.25, lens: &lens };
+            if let Some(s) = &mut surface {
+                s.update(&cx, &what, r, views::topic::MEDIA, None)?;
+                assert!(s.old.is_empty(), "a title change replaced the music page");
+                assert!(s.page.glow.as_ref().unwrap().has_wave());
+            } else {
+                surface = Some(Surface::new(&cx, &style, (1920.0, 1080.0), &what, r, (0.5, 1.0))?);
+            }
+            let s = surface.as_mut().unwrap();
+            s.page.set_banded(&s.glass, banded.then_some(rect(0.0, 1277.0, 2400.0, 73.0)), banded)?;
+        }
+        Ok(())
+    }
+
+    #[test]
     fn only_backgrounds_follow_the_height_of_the_band() -> Result<()> {
         let easel = crate::ui::tests::Easel::new();
         let st = crate::ui::tests::state();
@@ -1519,7 +1529,7 @@ mod tests {
                 let cover = smooth_compose::Bitmap::new(1, 1, bgra.clone());
                 st.cover = Some((smooth_platform::image::Pixels { w: 1, h: 1, bgra }.into(), cover, None));
                 page.ambilight(&Cx { st: &st, ..cx }, (228.0, 58.0))?;
-                assert!(bg.Children()?.Count()? <= 2);
+                assert_eq!(bg.Children()?.Count()?, 1);
             }
             page.set_banded(&glass, banded.then_some(band), banded)?;
             assert_eq!(bg.Children()?.Count()?, 1);
