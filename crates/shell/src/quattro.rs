@@ -28,6 +28,10 @@ fn client() -> Result<HWND> {
     }
 }
 
+pub fn hidden_client(h: isize) -> bool {
+    h != 0 && client().is_ok_and(|w| w.0 as isize == h && unsafe { !IsWindowVisible(w).as_bool() || IsIconic(w).as_bool() })
+}
+
 fn controls() -> Result<Vec<Control>> {
     unsafe {
         let window = client()?;

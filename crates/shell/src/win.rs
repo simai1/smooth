@@ -63,7 +63,7 @@ pub enum Ev {
     Key(u16),
     Char(char),
     Ime(Ime),
-    Active(isize, bool),
+    Active(isize, bool, isize),
     /// The shell hook: code and window.
     Shell(u32, isize),
     Clipboard,
@@ -332,7 +332,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
             }
             WM_ACTIVATE => {
-                push(Ev::Active(me, w.0 & 0xffff != WA_INACTIVE as usize));
+                push(Ev::Active(me, w.0 & 0xffff != WA_INACTIVE as usize, l.0));
                 // This is what gives the window the keyboard.
                 return DefWindowProcW(h, m, w, l);
             }

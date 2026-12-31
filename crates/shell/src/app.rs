@@ -1218,7 +1218,7 @@ impl App {
 
     fn event(&mut self, e: Ev) {
         match e {
-            Ev::Active(h, on) => {
+            Ev::Active(h, on, other) => {
                 if !self.screens.iter().any(|s| s.input == h) {
                     return;
                 }
@@ -1233,6 +1233,16 @@ impl App {
                 }
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
+                // Invoking Flutter's ping button can briefly activate its hidden tray window.
+                if !on
+                    && self.st.quattro.pinging()
+                    && self.panel() == Some(&What::Widget(Island::Quattro))
+                    && here(&self.shown.panel)
+                    && crate::quattro::hidden_client(if other == 0 { wins::foreground() } else { other })
+                {
+                    win::focus(h);
+                    return;
+                }
                 // What is in the middle of the screen is a window of its own, and stays next to the others.
                 if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
                     self.close(false);
