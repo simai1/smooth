@@ -610,6 +610,8 @@ impl App {
         a.look_at_keyboard();
         a.look_for_drives();
         a.arrived();
+        // Release temporary startup allocations even if no panel has been opened yet.
+        a.after(Tick::Trim, 5000);
         if !a.st.cfg.general.welcomed && !run.hands_off {
             a.open(What::Welcome(0), None, None);
         }
