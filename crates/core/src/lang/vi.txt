@@ -466,6 +466,7 @@ Bottom = Dưới cùng
 Top = Trên cùng
 Distance from the edge = Khoảng cách từ mép
 Background behind the bar = Nền phía sau thanh
+Adaptive glass · Reflection = Kính thích ứng · Phản chiếu
 One strip of glass from side to side = Một dải kính chạy suốt chiều ngang
 When maximised = Khi phóng to
 On every screen = Trên mọi màn hình

@@ -461,6 +461,7 @@ Bottom = नीचे
 Top = ऊपर
 Distance from the edge = किनारे से दूरी
 Background behind the bar = बार के पीछे बैकग्राउंड
+Adaptive glass · Reflection = अनुकूली काँच · प्रतिबिंब
 One strip of glass from side to side = एक किनारे से दूसरे किनारे तक काँच की पट्टी
 When maximised = बड़ी विंडो के साथ
 On every screen = हर स्क्रीन पर

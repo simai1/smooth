@@ -466,6 +466,7 @@ Bottom = ด้านล่าง
 Top = ด้านบน
 Distance from the edge = ระยะห่างจากขอบจอ
 Background behind the bar = พื้นหลังด้านหลังแถบ
+Adaptive glass · Reflection = กระจกปรับสีอัตโนมัติ · เงาสะท้อน
 One strip of glass from side to side = แผ่นกระจกยาวจากขอบถึงขอบ
 When maximised = เมื่อขยายใหญ่สุด
 On every screen = แสดงบนทุกหน้าจอ

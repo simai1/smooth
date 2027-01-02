@@ -466,6 +466,7 @@ Bottom = Onder
 Top = Boven
 Distance from the edge = Afstand tot de rand
 Background behind the bar = Achtergrond achter de balk
+Adaptive glass · Reflection = Adaptief glas · Weerspiegeling
 One strip of glass from side to side = Eén strook glas van rand tot rand
 When maximised = Bij maximaliseren
 On every screen = Op elk scherm

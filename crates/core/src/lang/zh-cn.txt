@@ -464,6 +464,7 @@ Bottom = 底部
 Top = 顶部
 Distance from the edge = 与屏幕边缘的距离
 Background behind the bar = 任务栏后面的背景
+Adaptive glass · Reflection = 自适应玻璃 · 映射
 One strip of glass from side to side = 一条横贯屏幕的玻璃
 When maximised = 窗口最大化时
 On every screen = 在所有显示器上显示

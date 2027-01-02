@@ -466,6 +466,7 @@ Bottom = Унизу
 Top = Угорі
 Distance from the edge = Відстань від краю
 Background behind the bar = Тло за панеллю
+Adaptive glass · Reflection = Адаптивне скло · Відображення
 One strip of glass from side to side = Смуга скла на всю ширину
 When maximised = Коли вікно розгорнуто
 On every screen = На кожному екрані

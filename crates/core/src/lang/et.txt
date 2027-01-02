@@ -465,6 +465,7 @@ Bottom = All
 Top = Üleval
 Distance from the edge = Kaugus servast
 Background behind the bar = Taust riba taga
+Adaptive glass · Reflection = Kohanduv klaas · Peegeldus
 One strip of glass from side to side = Üks klaasriba servast servani
 When maximised = Maksimeeritud aknaga
 On every screen = Igal ekraanil

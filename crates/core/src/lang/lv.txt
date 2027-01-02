@@ -467,6 +467,7 @@ Bottom = Apakšā
 Top = Augšā
 Distance from the edge = Attālums no malas
 Background behind the bar = Fons aiz joslas
+Adaptive glass · Reflection = Pielāgojams stikls · Atspulgs
 One strip of glass from side to side = Viena stikla josla no malas līdz malai
 When maximised = Ar maksimizētu logu
 On every screen = Katrā ekrānā

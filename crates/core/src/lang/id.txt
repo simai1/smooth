@@ -464,6 +464,7 @@ Bottom = Bawah
 Top = Atas
 Distance from the edge = Jarak dari tepi
 Background behind the bar = Latar di belakang bilah
+Adaptive glass · Reflection = Kaca adaptif · Pantulan
 One strip of glass from side to side = Satu lajur kaca dari sisi ke sisi
 When maximised = Saat dimaksimalkan
 On every screen = Di setiap layar

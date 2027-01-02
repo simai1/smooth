@@ -518,6 +518,8 @@ pub struct Bar {
     /// How far the bar is from the edge of the screen, in units of the interface.
     pub distance: f32,
     pub backing: Backing,
+    /// Window colour on the bar, in percent. Zero disables sampling.
+    pub reflection: u8,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
@@ -787,6 +789,7 @@ impl Bar {
         }
         self.tray_hidden.retain(|k| !self.tray_pins.contains(k));
         self.distance = if self.distance.is_finite() { self.distance.clamp(0.0, Bar::DISTANCE_MAX).round() } else { 8.0 };
+        self.reflection = self.reflection.min(Self::REFLECTION_MAX);
         self.growth = if self.growth.is_finite() { self.growth.clamp(Bar::GROWTH_MIN, Bar::GROWTH_MAX) } else { 1.4 };
         self.recent = self.recent.min(Bar::RECENT_MAX);
         self.icon_size = if self.icon_size.is_finite() { self.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
@@ -845,6 +848,7 @@ impl Profile {
 
 impl Bar {
     pub const DISTANCE_MAX: f32 = 24.0;
+    pub const REFLECTION_MAX: u8 = 25;
     pub const ICON_SIZE_MIN: f32 = 16.0;
     pub const ICON_SIZE_MAX: f32 = 32.0;
     pub const GROWTH_MIN: f32 = 1.1;
@@ -1170,6 +1174,7 @@ impl Default for Bar {
             reserve_space: true,
             distance: 8.0,
             backing: Backing::Off,
+            reflection: 12,
             icon_size: 26.0,
             magnify: true,
             growth: 1.4,
@@ -1832,6 +1837,12 @@ mod tests {
             assert_eq!(Config::parse(&format!("[general]\nsize = {raw}")).general.size, is, "size = {raw}");
         }
         assert_eq!([0.0, 0.374, 0.38, 1.0].map(General::size_at), [70.0, 100.0, 100.0, 150.0]);
+    }
+    #[test]
+    fn reflection_defaults_to_twelve_and_can_be_disabled() {
+        assert_eq!(Config::parse("[bar]").bar.reflection, 12);
+        assert_eq!(Config::parse("[bar]\nreflection = 0").bar.reflection, 0);
+        assert_eq!(Config::parse("[bar]\nreflection = 100").bar.reflection, Bar::REFLECTION_MAX);
     }
     #[test]
     fn the_distance_stays_sane() {

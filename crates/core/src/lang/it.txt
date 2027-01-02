@@ -460,6 +460,7 @@ Bottom = In basso
 Top = In alto
 Distance from the edge = Distanza dal bordo
 Background behind the bar = Sfondo dietro la barra
+Adaptive glass · Reflection = Vetro adattivo · Riflesso
 One strip of glass from side to side = Una striscia di vetro da un lato all'altro
 When maximised = Se ingrandita
 On every screen = Su ogni schermo

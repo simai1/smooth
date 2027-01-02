@@ -952,6 +952,7 @@ impl App {
                 }
             }
             Slide::Distance => self.set(|c| c.bar.distance = (Bar::DISTANCE_MAX * v).round()),
+            Slide::Reflection => self.set(|c| c.bar.reflection = (Bar::REFLECTION_MAX as f32 * v).round() as u8),
             // The slider itself would be another one in the middle of being dragged.
             Slide::Size => {
                 self.st.size = Some(General::size_at(v));

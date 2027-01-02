@@ -201,6 +201,7 @@ pub enum Slide {
     Growth,
     Recent,
     Distance,
+    Reflection,
     Size,
 }
 
@@ -631,6 +632,7 @@ pub struct State {
     /// The profiles of browsers that have had a window, by the id of their button.
     pub profiles: HashMap<String, Profile>,
     pub active: isize,
+    pub reflection: Option<[Color; 3]>,
     pub attention: HashSet<isize>,
     /// Apps whose icon in the notification area blinks, with that icon.
     pub blinking: HashMap<String, os::tray::Icon>,
@@ -865,6 +867,7 @@ impl State {
             names: Default::default(),
             profiles: Default::default(),
             active: 0,
+            reflection: None,
             attention: Default::default(),
             blinking: Default::default(),
             closed: vec![],

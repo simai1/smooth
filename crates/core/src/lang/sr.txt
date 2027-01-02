@@ -468,6 +468,7 @@ Bottom = Dole
 Top = Gore
 Distance from the edge = Razmak od ivice
 Background behind the bar = Pozadina iza trake
+Adaptive glass · Reflection = Прилагодљиво стакло · Одраз
 One strip of glass from side to side = Jedna staklena pruga s kraja na kraj
 When maximised = Uz uvećan prozor
 On every screen = Na svakom ekranu

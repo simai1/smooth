@@ -464,6 +464,7 @@ Bottom = 下
 Top = 上
 Distance from the edge = 画面の端からの距離
 Background behind the bar = バーの後ろの背景
+Adaptive glass · Reflection = アダプティブガラス · 反射
 One strip of glass from side to side = 画面の端から端まで続く一枚のガラス
 When maximised = 最大化時
 On every screen = すべての画面に表示

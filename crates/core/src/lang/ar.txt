@@ -470,6 +470,7 @@ Bottom = أسفل
 Top = أعلى
 Distance from the edge = البعد عن الحافة
 Background behind the bar = خلفية الشريط
+Adaptive glass · Reflection = الزجاج المتكيّف · الانعكاس
 One strip of glass from side to side = شريط زجاجي يمتد بين الحافتين
 When maximised = عند التكبير
 On every screen = على كل شاشة

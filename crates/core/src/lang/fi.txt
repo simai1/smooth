@@ -466,6 +466,7 @@ Bottom = Alhaalla
 Top = Ylhäällä
 Distance from the edge = Etäisyys reunasta
 Background behind the bar = Tausta palkin takana
+Adaptive glass · Reflection = Mukautuva lasi · Heijastus
 One strip of glass from side to side = Yksi lasikaistale reunasta reunaan
 When maximised = Suurennettuna
 On every screen = Jokaisella näytöllä

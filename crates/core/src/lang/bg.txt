@@ -468,6 +468,7 @@ Bottom = Долу
 Top = Горе
 Distance from the edge = Разстояние от ръба
 Background behind the bar = Фон зад лентата
+Adaptive glass · Reflection = Адаптивно стъкло · Отражение
 One strip of glass from side to side = Една ивица стъкло от край до край
 When maximised = При увеличен прозорец
 On every screen = На всеки екран

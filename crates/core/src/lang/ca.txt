@@ -469,6 +469,7 @@ Bottom = A baix
 Top = A dalt
 Distance from the edge = Distància de la vora
 Background behind the bar = Fons darrere la barra
+Adaptive glass · Reflection = Vidre adaptatiu · Reflex
 One strip of glass from side to side = Una franja de vidre de banda a banda
 When maximised = Amb finestra maximitzada
 On every screen = A totes les pantalles

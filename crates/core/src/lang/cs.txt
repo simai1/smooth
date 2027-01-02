@@ -461,6 +461,7 @@ Bottom = Dole
 Top = Nahoře
 Distance from the edge = Vzdálenost od okraje
 Background behind the bar = Pozadí za lištou
+Adaptive glass · Reflection = Adaptivní sklo · Odraz
 One strip of glass from side to side = Jeden pruh skla od kraje ke kraji
 When maximised = Při maximalizaci
 On every screen = Na každé obrazovce

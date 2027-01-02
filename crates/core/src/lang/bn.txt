@@ -464,6 +464,7 @@ Bottom = নিচে
 Top = উপরে
 Distance from the edge = কিনারা থেকে দূরত্ব
 Background behind the bar = বারের পেছনে ব্যাকগ্রাউন্ড
+Adaptive glass · Reflection = অভিযোজিত কাচ · প্রতিফলন
 One strip of glass from side to side = এক পাশ থেকে অন্য পাশ পর্যন্ত গ্লাসের একটি ফালি
 When maximised = ম্যাক্সিমাইজ হলে
 On every screen = প্রতিটি স্ক্রিনে

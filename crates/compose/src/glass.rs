@@ -101,6 +101,7 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    reflection: RefCell<Option<Reflection>>,
     /// Hardly a trace of white, and only while the glass is drawn anew.
     veil: SpriteVisual,
     shadow: SpriteVisual,
@@ -118,6 +119,12 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+}
+
+struct Reflection {
+    brush: CompositionLinearGradientBrush,
+    colors: [Color; 3],
+    vertical: bool,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -184,6 +191,7 @@ impl Glass {
             props,
             backdrop,
             tint,
+            reflection: RefCell::new(None),
             veil,
             shadow,
             rim,
@@ -377,6 +385,49 @@ impl Glass {
     pub fn freshen(&self) -> Result<()> {
         fade(&self.veil, Some(1.0), 0.0, Duration::from_millis(1500), Duration::ZERO)
     }
+    /// A child of the tint inherits its clip, size and fade when islands join the band.
+    pub fn reflect(&self, colors: Option<[Color; 3]>, vertical: bool, time: Duration) -> Result<()> {
+        let mut current = self.reflection.borrow_mut();
+        let c = &self.gfx.compositor;
+        if current.is_none() {
+            let Some(initial) = colors else { return Ok(()) };
+            let brush = c.CreateLinearGradientBrush()?;
+            let stops = brush.ColorStops()?;
+            for (i, color) in initial.into_iter().enumerate() {
+                stops.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.1 + i as f32 * 0.4, ui_color(color.alpha(0.0)))?)?;
+            }
+            let layer = c.CreateSpriteVisual()?;
+            layer.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
+            layer.SetBrush(&brush)?;
+            self.tint.Children()?.InsertAtTop(&layer)?;
+            *current = Some(Reflection { brush, colors: initial.map(|v| v.alpha(0.0)), vertical: !vertical });
+        }
+        let r = current.as_mut().unwrap();
+        if r.vertical != vertical {
+            r.brush.SetStartPoint(Vector2::default())?;
+            r.brush.SetEndPoint(if vertical { Vector2 { X: 0.0, Y: 1.0 } } else { Vector2 { X: 1.0, Y: 0.0 } })?;
+            r.vertical = vertical;
+        }
+        let next = colors.unwrap_or_else(|| r.colors.map(|v| v.alpha(0.0)));
+        if next == r.colors {
+            return Ok(());
+        }
+        let stops = r.brush.ColorStops()?;
+        for (i, color) in next.into_iter().enumerate() {
+            let stop = stops.GetAt(i as u32)?;
+            if time.is_zero() {
+                stop.SetColor(ui_color(color))?;
+            } else {
+                let a = c.CreateColorKeyFrameAnimation()?;
+                a.SetDuration(span(time))?;
+                a.InsertKeyFrameWithEasingFunction(1.0, ui_color(color), &ease(c)?)?;
+                stop.StartAnimation(h!("Color"), &a)?;
+            }
+        }
+        r.colors = next;
+        Ok(())
+    }
+
     /// Only what is in it can be seen, because it lies on glass that is there for several.
     pub fn bare(&self, on: bool, time: Duration) -> Result<()> {
         if self.bare.replace(on) == on {

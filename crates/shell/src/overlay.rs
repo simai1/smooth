@@ -11,7 +11,7 @@ use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Layer, Shape, Thumbs};
 use smooth_core::color::Color;
-use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop};
+use smooth_core::config::{Backing, Corner, Edge, Island, StartAt, SwitcherAt, TrayDrop, Zone};
 use smooth_core::layout::Seat;
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -520,6 +520,9 @@ impl Overlay {
     /// One strip of glass with everything on it, or a piece for each island.
     fn unite(&mut self, st: &State, motion: Motion, held: Option<Island>) -> Result<()> {
         let (whole, time) = (self.whole(st), motion.popover());
+        let intensity = st.cfg.bar.reflection;
+        let colors = st.reflection.filter(|_| intensity != 0 && st.contrast.is_none()).map(|colors| colors.map(|c| c.alpha(intensity as f32 / 100.0)));
+        let fade = if st.moves() && !st.saving() { Duration::from_millis(650) } else { Duration::ZERO };
         let changed = whole != self.band.as_ref().is_some_and(Glass::visible);
         if whole && self.band.is_none() {
             let b = Glass::new(&self.gfx, (self.m.w as f32, self.m.h as f32))?;
@@ -531,6 +534,9 @@ impl Overlay {
         if let Some(b) = &self.band {
             // Past the edges of the screen, so that its rim only shows towards the windows.
             b.move_to(Shape { rect: self.band_place(st, 4.0), radius: 0.0 }, None)?;
+            if whole {
+                b.reflect(colors, self.edge.upright(), fade)?;
+            }
             match (whole, b.visible()) {
                 (true, false) => b.fade_in(time)?,
                 (false, true) => b.fade_out(time)?,
@@ -545,6 +551,17 @@ impl Overlay {
                 let flat = matches!(s.what, What::Island(_)) && self.edge.turn((s.rect.w, s.rect.h)).1 <= views::bar::PILL_H && held != Some(*i);
                 s.page.set_banded(&s.glass, band.filter(|_| flat), whole && flat)?;
                 s.glass.bare(whole && flat, time)?;
+                if !whole || !flat {
+                    let local = colors.filter(|_| flat).map(|colors| {
+                        let index = match st.cfg.bar.zone(*i) {
+                            Some(Zone::Left) => 0,
+                            Some(Zone::Right) => 2,
+                            _ => 1,
+                        };
+                        [colors[index]; 3]
+                    });
+                    s.glass.reflect(local, self.edge.upright(), fade)?;
+                }
             }
         }
         // A live backdrop can retain the previous frame after the islands switch glass.
@@ -1578,6 +1595,19 @@ fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reflection_survives_band_and_orientation_changes() -> Result<()> {
+        let easel = crate::ui::tests::Easel::new();
+        let glass = Glass::new(&easel.gfx, (1920.0, 1080.0))?;
+        let colors = [Color::WHITE, Color::BLACK, Color::WHITE].map(|c| c.alpha(0.12));
+        glass.reflect(None, false, Duration::ZERO)?;
+        glass.reflect(Some(colors), false, Duration::from_millis(650))?;
+        glass.bare(true, Duration::ZERO)?;
+        glass.reflect(Some(colors), true, Duration::ZERO)?;
+        glass.bare(false, Duration::ZERO)?;
+        glass.reflect(None, true, Duration::from_millis(650))?;
+        Ok(())
+    }
     #[test]
     fn an_icon_has_a_place_on_the_desktop() {
         let icon = rect(300.0, 20.0, 24.0, 24.0);

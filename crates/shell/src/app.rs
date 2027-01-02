@@ -61,6 +61,7 @@ fn measure_every(on_bar: bool, opened: bool, game: bool, looks: u32) -> Option<u
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    Reflection,
     Minute,
     Second,
     /// The next second on the clock of the bar.
@@ -1021,6 +1022,14 @@ impl App {
                 }
                 self.after(Tick::Look, self.pause());
             }
+            Tick::Reflection => {
+                let h = self.st.active;
+                if h != 0 && self.st.cfg.bar.reflection != 0 && self.st.contrast.is_none() {
+                    let link = self.link.clone();
+                    let cached = self.st.owner.get(&h).and_then(|id| self.st.app_icon(id)).is_some();
+                    util::thread("reflection", move || link.send(Msg::Reflection(h, crate::pick::reflection(h, cached))));
+                }
+            }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::Peek => self.peek_now(),
@@ -1588,6 +1597,9 @@ impl App {
         if self.st.active != h {
             self.screen_time();
             self.st.active = h;
+            if self.st.cfg.bar.reflection != 0 {
+                self.later(Tick::Reflection, 180);
+            }
             self.st.attention.remove(&h);
             if let Some(id) = self.st.owner.get(&h) {
                 self.st.blinking.remove(id);
@@ -1628,6 +1640,15 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
+            Msg::Reflection(h, colors) => {
+                if st.active == h && st.cfg.bar.reflection != 0 {
+                    let colors = colors.or_else(|| crate::pick::icon_tint(&st.app_icon(st.owner.get(&h)?)?.bgra));
+                    if st.reflection != colors {
+                        st.reflection = colors;
+                        self.dirty |= topic::VIEW;
+                    }
+                }
+            }
             Msg::Players(players) => {
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
@@ -3596,6 +3617,9 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.bar.reflection == 0 && now.bar.reflection != 0 {
+            self.later(Tick::Reflection, 180);
+        }
         if was.look != now.look || was.general.language != now.general.language || was.bar.round_icons != now.bar.round_icons {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);

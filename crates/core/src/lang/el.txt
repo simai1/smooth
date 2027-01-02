@@ -465,6 +465,7 @@ Bottom = Κάτω
 Top = Πάνω
 Distance from the edge = Απόσταση από την άκρη
 Background behind the bar = Φόντο πίσω από τη γραμμή
+Adaptive glass · Reflection = Προσαρμοστικό γυαλί · Αντανάκλαση
 One strip of glass from side to side = Μια λωρίδα γυαλιού από άκρη σε άκρη
 When maximised = Σε μεγιστοποίηση
 On every screen = Σε κάθε οθόνη

@@ -465,6 +465,7 @@ Bottom = Alt
 Top = Üst
 Distance from the edge = Kenardan uzaklık
 Background behind the bar = Çubuğun arkasındaki arka plan
+Adaptive glass · Reflection = Uyarlanabilir cam · Yansıma
 One strip of glass from side to side = Bir uçtan diğerine tek bir cam şerit
 When maximised = Ekran kaplanınca
 On every screen = Tüm ekranlarda göster

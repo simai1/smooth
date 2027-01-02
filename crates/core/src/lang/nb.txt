@@ -466,6 +466,7 @@ Bottom = Nederst
 Top = Øverst
 Distance from the edge = Avstand fra kanten
 Background behind the bar = Bakgrunn bak linjen
+Adaptive glass · Reflection = Adaptivt glass · Refleksjon
 One strip of glass from side to side = Én stripe glass fra side til side
 When maximised = Ved maksimering
 On every screen = På alle skjermer

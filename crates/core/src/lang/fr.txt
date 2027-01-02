@@ -467,6 +467,7 @@ Bottom = Bas
 Top = Haut
 Distance from the edge = Distance du bord
 Background behind the bar = Arrière-plan derrière la barre
+Adaptive glass · Reflection = Verre adaptatif · Reflet
 One strip of glass from side to side = Une bande de verre d'un bord à l'autre
 When maximised = Si agrandi
 On every screen = Sur tous les écrans

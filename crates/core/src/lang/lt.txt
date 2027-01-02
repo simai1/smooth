@@ -467,6 +467,7 @@ Bottom = Apačioje
 Top = Viršuje
 Distance from the edge = Tarpas nuo krašto
 Background behind the bar = Fonas už juostos
+Adaptive glass · Reflection = Prisitaikantis stiklas · Atspindys
 One strip of glass from side to side = Vienas stiklo ruožas nuo krašto iki krašto
 When maximised = Kai langas išskleistas
 On every screen = Kiekviename ekrane
