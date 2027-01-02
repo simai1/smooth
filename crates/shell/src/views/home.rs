@@ -52,6 +52,7 @@ fn weeks(st: &State) -> usize {
 struct Parts {
     media: bool,
     timer: bool,
+    events: usize,
     /// How tall the list under the tabs is.
     list: Option<f32>,
 }
@@ -70,6 +71,9 @@ impl Parts {
         }
         if st.cfg.home.calendar {
             y += 34.0 + 22.0 + weeks as f32 * 40.0 + PAD;
+            if self.events > 0 {
+                y += 8.0 + self.events as f32 * EVENT;
+            }
         }
         y
     }
@@ -77,17 +81,27 @@ impl Parts {
 /// On a low screen make room for the whole month, restoring the other sections when it closes.
 fn parts(st: &State, ctx: Ctx) -> Parts {
     let (h, room) = (&st.cfg.home, crate::layout::room(st, ctx));
-    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT) };
-    if h.calendar && st.month {
-        // As for the longest month, so that nothing comes and goes from one to the next.
-        let leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
+    let events = if h.calendar { st.count(st.day, EVENTS) } else { 0 };
+    // Reserve one row before deciding which other sections fit.
+    let mut p = Parts { media: h.media && st.track.is_some(), timer: h.timer, list: tab(st).map(|_| SHORT), events: events.min(1) };
+    if h.calendar && (st.month || events > 0) {
+        let rows = if st.month { WEEKS } else { 1 };
+        let mut leaving: [fn(&mut Parts); 3] = [|p| p.list = None, |p| p.timer = false, |p| p.media = false];
+        // Collapsing the month must still make the tabs accessible.
+        if !st.month {
+            leaving.rotate_left(1);
+        }
         for leave in leaving {
-            if p.height(st, 6) > room {
+            if p.height(st, rows) > room {
                 leave(&mut p);
             }
         }
     }
     let weeks = weeks(st);
+    if events > 1 {
+        let extra = ((room - p.height(st, weeks)) / EVENT).max(0.0) as usize;
+        p.events = events.min(1 + extra);
+    }
     let most = SHORT + room - p.height(st, weeks);
     // A longer list leaves the bar free, and a little air above the panel.
     let roomy = needs(st).min(LIST_MOST).min(most - crate::layout::strip(st) - 16.0);
@@ -209,7 +223,7 @@ pub fn draw(ui: &mut Ui) {
         }
     }
     if st.cfg.home.calendar {
-        calendar(ui, a, None);
+        calendar(ui, a, parts.events, false);
     }
 }
 
@@ -228,7 +242,7 @@ pub fn month_size(st: &State, ctx: Ctx) -> (f32, f32) {
 /// The month on its own, for the clock.
 pub fn month(ui: &mut Ui) {
     let a = ui.p.area().inset(PAD, PAD);
-    calendar(ui, a, Some(month_events(ui.st, ui.ctx).0));
+    calendar(ui, a, month_events(ui.st, ui.ctx).0, true);
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -578,10 +592,10 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-/// Only the clock's standalone calendar includes the agenda and always shows six weeks.
-fn calendar(ui: &mut Ui, mut a: Rect, events: Option<usize>) {
+/// Only the standalone calendar reserves empty days and offers an editor.
+fn calendar(ui: &mut Ui, mut a: Rect, events: usize, standalone: bool) {
     let (st, c) = (ui.st, ui.c);
-    let (whole, weeks) = (events.is_some() || st.month, if events.is_some() { WEEKS } else { weeks(st) });
+    let (whole, weeks) = (standalone || st.month, if standalone { WEEKS } else { weeks(st) });
     let today = st.today();
     ui.out.leaves = Some(rect(a.x, a.y, a.w, 34.0 + 22.0 + weeks as f32 * 40.0));
     let mut head = a.cut_top(34.0);
@@ -594,7 +608,7 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: Option<usize>) {
     let title = st.month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
     let mut t = head.cut_left(w);
-    if events.is_none() {
+    if !standalone {
         ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
         ui.p.icon(if st.month { g::UP } else { g::DOWN }, t.cut_right(20.0), 10.0, c.dim);
         head.cut_left(8.0);
@@ -657,12 +671,17 @@ fn calendar(ui: &mut Ui, mut a: Rect, events: Option<usize>) {
             spot.detail = detail;
         }
     }
-    let Some(events) = events else { return };
+    if events == 0 {
+        return;
+    }
     a.cut_top(8.0);
     let list = a.cut_top(events as f32 * EVENT);
-    match st.agenda(st.day).len() {
+    match st.count(st.day, usize::MAX) {
         0 => ui.text(tr("Nothing planned"), list.inset(4.0, 0.0), 13.0, 400, c.dim),
         n => ui.out.day = Some((list, n as f32 * EVENT)),
+    }
+    if !standalone {
+        return;
     }
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
@@ -810,7 +829,29 @@ mod tests {
         }
     }
     #[test]
-    fn home_keeps_the_calendar_in_view_without_an_agenda() {
+    fn home_shows_only_the_selected_days_events() {
+        let easel = Easel::new();
+        let mut st = state();
+        let ctx = screen(1080.0);
+        st.month = true;
+        st.day = smooth_core::date::Date::new(2027, 1, 2);
+        let selected = st.day.add(3);
+        let start = selected.at(10 * 60);
+        st.events.push(smooth_core::ics::Event { title: "Standup".into(), place: String::new(), start, end: start + 1800, all_day: false, link: Some("https://meet.google.com/abc-defg-hij".into()) });
+        st.now = st.day.at(0);
+        let render = |st: &State| easel.draw(st, ctx, size(st, ctx), draw);
+        let empty = render(&st);
+        assert!(empty.day.is_none());
+        assert!(empty.spots.iter().any(|s| matches!(s.act, Act::Day(d) if d == selected)));
+        st.day = selected;
+        let (list, total) = render(&st).day.unwrap();
+        assert_eq!((list.h, total), (EVENT, EVENT));
+        assert!(easel.draw(&st, ctx, (list.w, total), day).spots.iter().any(|s| matches!(s.act, Act::Join(_)) && s.detail == "Standup"));
+        st.day = selected.add(1);
+        assert!(render(&st).day.is_none());
+    }
+    #[test]
+    fn home_keeps_the_calendar_and_scrollable_agenda_in_view() {
         let easel = Easel::new();
         let mut st = state();
         // Six weeks, and more on that day than is ever shown.
@@ -837,12 +878,13 @@ mod tests {
                 (st.month, st.cfg.bar.floating_panels, st.cfg.bar.edge) = (month, floating, edge);
                 let ctx = screen(h);
                 assert!(month || !crowded_out(&st, ctx), "only the month takes the place of the list");
-                if !month && h < 730.0 {
-                    continue;
-                }
                 let (w, tall) = size(&st, ctx);
                 let out = easel.draw(&st, ctx, (w, tall), draw);
-                assert!(out.day.is_none() && !out.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))));
+                assert!(!out.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Agenda))));
+                let (list, total) = out.day.unwrap();
+                assert_eq!(total, 6.0 * EVENT);
+                assert!((EVENT..=EVENT * EVENTS as f32).contains(&list.h));
+                assert!(list.bottom() <= tall && list.bottom() <= crate::layout::room(&st, ctx), "{list:?} in {tall} on {h}");
                 let leaves = out.leaves.unwrap();
                 let room = crate::layout::room(&st, ctx);
                 // Beside a floating bar the lowest screen cuts a little of its edge.
